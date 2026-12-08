@@ -219,7 +219,7 @@ fun AppRoot(startDirectory: File) {
                     NavigationBarItem(
                         selected = tab == 0,
                         onClick = { tab = 0 },
-                        icon = { FolderIcon() },
+                        icon = { FolderIcon(modifier = Modifier.size(24.dp)) },
                         label = { Text("Explorar") }
                     )
                     NavigationBarItem(

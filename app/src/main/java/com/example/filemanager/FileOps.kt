@@ -12,6 +12,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -137,17 +138,21 @@ object FileOps {
         return result
     }
 
-    fun zipFiles(source: File, target: File): Result<File> {
+    fun zipFiles(source: File, target: File): Result<File> = zipFilesList(listOf(source), target)
+
+    fun zipFilesList(sources: List<File>, target: File): Result<File> {
         val out = resolveAutoRename(target)
         return try {
             ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zos ->
-                if (source.isFile) {
-                    putZipEntry(zos, source, source.name)
-                } else {
-                    val root = source.parentFile?.absolutePath ?: source.absolutePath
-                    source.walk().filter { it.isFile }.forEach { child ->
-                        val rel = child.absolutePath.removePrefix(root).trimStart('/')
-                        putZipEntry(zos, child, rel.ifEmpty { child.name })
+                sources.forEach { source ->
+                    if (source.isFile) {
+                        putZipEntry(zos, source, source.name)
+                    } else {
+                        val root = source.parentFile?.absolutePath ?: source.absolutePath
+                        source.walk().filter { it.isFile }.forEach { child ->
+                            val rel = child.absolutePath.removePrefix(root).trimStart('/')
+                            putZipEntry(zos, child, rel.ifEmpty { child.name })
+                        }
                     }
                 }
             }
@@ -164,6 +169,36 @@ object FileOps {
             FileInputStream(file).use { it.copyTo(zos) }
         }
         zos.closeEntry()
+    }
+
+    fun extractZipEntries(zip: File, prefixes: List<String>, destDir: File): Result<Int> {
+        return try {
+            var count = 0
+            val canonicalDest = destDir.canonicalPath + File.separator
+            ZipFile(zip).use { zf ->
+                val zipEntries = zf.entries()
+                while (zipEntries.hasMoreElements()) {
+                    val entry = zipEntries.nextElement()
+                    if (entry.isDirectory) continue
+                    val matches = prefixes.isEmpty() ||
+                        prefixes.any { p -> entry.name.trimEnd('/') == p.trimEnd('/') || entry.name.startsWith(p) }
+                    if (!matches) continue
+                    val outFile = File(destDir, entry.name)
+                    val canonical = outFile.canonicalPath
+                    if (canonical != destDir.canonicalPath && !canonical.startsWith(canonicalDest)) {
+                        throw IOException("Entrada ZIP no permitida: ${entry.name}")
+                    }
+                    outFile.parentFile?.mkdirs()
+                    zf.getInputStream(entry).use { input ->
+                        FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                    }
+                    count++
+                }
+            }
+            Result.success(count)
+        } catch (e: IOException) {
+            Result.failure(e)
+        }
     }
 
     fun unzip(zip: File, destDir: File): Result<File> {

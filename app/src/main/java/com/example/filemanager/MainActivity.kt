@@ -156,6 +156,19 @@ fun AppRoot(startDirectory: File) {
         )
     }
     var showThumbnails by remember { mutableStateOf(prefs.getBoolean("show_thumbnails", false)) }
+    var viewMode by remember {
+        mutableStateOf(
+            runCatching {
+                ViewMode.valueOf(prefs.getString("view_mode", ViewMode.LIST.name)!!)
+            }.getOrDefault(ViewMode.LIST)
+        )
+    }
+
+    fun toggleViewMode() {
+        val next = if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+        viewMode = next
+        prefs.edit().putString("view_mode", next.name).apply()
+    }
 
     fun setShowThumbnails(value: Boolean) {
         showThumbnails = value
@@ -236,11 +249,13 @@ fun AppRoot(startDirectory: File) {
                         favorites = favorites,
                         themeMode = themeMode,
                         showThumbnails = showThumbnails,
+                        viewMode = viewMode,
                         onToggleFavorite = ::toggleFavorite,
                         onSetShowHidden = ::setShowHidden,
                         onSetSortMode = ::setSortMode,
                         onCycleTheme = ::cycleTheme,
-                        onSetShowThumbnails = ::setShowThumbnails
+                        onSetShowThumbnails = ::setShowThumbnails,
+                        onToggleViewMode = ::toggleViewMode
                     )
                     1 -> CategoriesScreen(
                         favorites = favorites,

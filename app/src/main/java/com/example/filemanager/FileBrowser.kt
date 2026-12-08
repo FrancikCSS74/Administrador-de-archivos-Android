@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -346,7 +348,7 @@ fun FileBrowserScreen(
                     }
                 } else {
                     LazyColumn {
-                        items(searchList, key = { it.path }) { item ->
+                        items(searchList, key = { it.path }, contentType = { if (it.isDirectory) "dir" else "file" }) { item ->
                             FileRow(
                                 item = item,
                                 favorite = item.path in favorites,
@@ -369,11 +371,11 @@ fun FileBrowserScreen(
                     transitionSpec = {
                         val entering = targetState.startsWith(initialState)
                         if (entering) {
-                            (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
-                                (slideOutHorizontally { -it / 3 } + fadeOut())
+                            (slideInHorizontally(tween(200)) { it / 3 } + fadeIn(tween(200))) togetherWith
+                                (slideOutHorizontally(tween(200)) { -it / 3 } + fadeOut(tween(200)))
                         } else {
-                            (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith
-                                (slideOutHorizontally { it / 3 } + fadeOut())
+                            (slideInHorizontally(tween(200)) { -it / 3 } + fadeIn(tween(200))) togetherWith
+                                (slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(200)))
                         }
                     },
                     label = "folder"
@@ -601,7 +603,7 @@ private fun FolderContent(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    items(storages, key = { "storage-${it.path}" }) { storage ->
+                    items(storages, key = { "storage-${it.path}" }, contentType = { "storage" }) { storage ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -624,7 +626,7 @@ private fun FolderContent(
                         HorizontalDivider(thickness = 2.dp)
                     }
                 }
-                items(items, key = { it.path }) { item ->
+                items(items, key = { it.path }, contentType = { if (it.isDirectory) "dir" else "file" }) { item ->
                     FileRow(
                         item = item,
                         favorite = item.path in favorites,
@@ -684,11 +686,7 @@ fun FileRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (item.isDirectory) {
-                    "Carpeta · ${FileOps.formatModified(item.lastModified)}"
-                } else {
-                    "${FileOps.formatSize(item.size)} · ${FileOps.formatModified(item.lastModified)}"
-                },
+                text = item.subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

@@ -19,15 +19,24 @@ enum class SortMode { NAME_ASC, NAME_DESC, SIZE_DESC, MODIFIED_DESC }
 
 data class DirStats(val fileCount: Int, val totalBytes: Long)
 
+@androidx.compose.runtime.Immutable
 data class FileItem(
     val path: String,
     val name: String,
     val isDirectory: Boolean,
     val size: Long,
-    val lastModified: Long
+    val lastModified: Long,
+    val subtitle: String
 )
 
-fun File.toFileItem() = FileItem(absolutePath, name, isDirectory, length(), lastModified())
+fun File.toFileItem(): FileItem {
+    val subtitle = if (isDirectory) {
+        "Carpeta \u00B7 ${FileOps.formatModified(lastModified())}"
+    } else {
+        "${FileOps.formatSize(length())} \u00B7 ${FileOps.formatModified(lastModified())}"
+    }
+    return FileItem(absolutePath, name, isDirectory, length(), lastModified(), subtitle)
+}
 
 object FileOps {
 
@@ -254,7 +263,7 @@ object FileOps {
                 it.isFile && !it.name.startsWith(".") &&
                     it.extension.lowercase(Locale.getDefault()) in extensions
             }
-            .take(5000)
+            .take(3000)
             .toList()
             .sortedByDescending { it.lastModified() }
             .take(limit)

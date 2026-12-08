@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -121,6 +123,7 @@ fun FileThumbnail(item: FileItem, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var bitmap by remember(item.path, item.lastModified) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(item.path, item.lastModified) {
+        delay(60)
         bitmap = withContext(Dispatchers.IO) { Thumbnails.load(context, item) }
     }
     val loaded = bitmap
@@ -129,6 +132,7 @@ fun FileThumbnail(item: FileItem, modifier: Modifier = Modifier) {
             bitmap = loaded.asImageBitmap(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Low,
             modifier = modifier.clip(RoundedCornerShape(8.dp))
         )
     } else {

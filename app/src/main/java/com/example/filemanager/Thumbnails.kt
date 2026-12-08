@@ -33,8 +33,8 @@ import java.io.File
 
 object Thumbnails {
     private const val TARGET = 128
-    private const val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
-    private const val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "3gp", "webm", "mov")
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
+    private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "3gp", "webm", "mov")
 
     private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount

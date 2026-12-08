@@ -289,7 +289,7 @@ fun FileBrowserScreen(
                             Icon(Icons.Filled.Delete, contentDescription = "Eliminar")
                         }
                     }
-                }
+                )
             } else {
                 TopAppBar(
                     title = {

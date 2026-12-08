@@ -155,6 +155,12 @@ fun AppRoot(startDirectory: File) {
             }.getOrDefault(ThemeMode.SYSTEM)
         )
     }
+    var showThumbnails by remember { mutableStateOf(prefs.getBoolean("show_thumbnails", false)) }
+
+    fun setShowThumbnails(value: Boolean) {
+        showThumbnails = value
+        prefs.edit().putBoolean("show_thumbnails", value).apply()
+    }
 
     val useDarkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -229,17 +235,21 @@ fun AppRoot(startDirectory: File) {
                         sortMode = sortMode,
                         favorites = favorites,
                         themeMode = themeMode,
+                        showThumbnails = showThumbnails,
                         onToggleFavorite = ::toggleFavorite,
                         onSetShowHidden = ::setShowHidden,
                         onSetSortMode = ::setSortMode,
-                        onCycleTheme = ::cycleTheme
+                        onCycleTheme = ::cycleTheme,
+                        onSetShowThumbnails = ::setShowThumbnails
                     )
                     1 -> CategoriesScreen(
                         favorites = favorites,
+                        showThumbnails = showThumbnails,
                         onToggleFavorite = ::toggleFavorite
                     )
                     2 -> FavoritesScreen(
                         favorites = favorites,
+                        showThumbnails = showThumbnails,
                         onToggleFavorite = ::toggleFavorite
                     )
                     else -> StorageScreen()

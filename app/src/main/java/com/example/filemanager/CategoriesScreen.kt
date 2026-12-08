@@ -56,6 +56,7 @@ import java.io.File
 @Composable
 fun CategoriesScreen(
     favorites: Set<String>,
+    showThumbnails: Boolean,
     onToggleFavorite: (String) -> Unit
 ) {
     var selected by remember { mutableStateOf<Category?>(null) }
@@ -100,6 +101,7 @@ fun CategoriesScreen(
         CategoryFileList(
             category = category,
             favorites = favorites,
+            showThumbnails = showThumbnails,
             onToggleFavorite = onToggleFavorite,
             onBack = { selected = null }
         )
@@ -111,6 +113,7 @@ fun CategoriesScreen(
 private fun CategoryFileList(
     category: Category,
     favorites: Set<String>,
+    showThumbnails: Boolean,
     onToggleFavorite: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -186,6 +189,7 @@ private fun CategoryFileList(
                             FileRow(
                                 item = item,
                                 favorite = item.path in favorites,
+                                useThumbnails = showThumbnails,
                                 onOpen = { openFileWith(context, File(item.path)) },
                                 onMenu = { menuTarget = File(item.path) }
                             )

@@ -39,6 +39,7 @@ import java.io.File
 @Composable
 fun FavoritesScreen(
     favorites: Set<String>,
+    showThumbnails: Boolean,
     onToggleFavorite: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -70,6 +71,7 @@ fun FavoritesScreen(
                         FileRow(
                             item = item,
                             favorite = true,
+                            useThumbnails = showThumbnails,
                             onOpen = {
                                 if (item.isDirectory) {
                                     showToast(context, "Los favoritos se abren desde Explorar")

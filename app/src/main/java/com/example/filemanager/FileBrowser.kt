@@ -2,14 +2,6 @@ package com.example.filemanager
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -99,10 +91,12 @@ fun FileBrowserScreen(
     sortMode: SortMode,
     favorites: Set<String>,
     themeMode: ThemeMode,
+    showThumbnails: Boolean,
     onToggleFavorite: (String) -> Unit,
     onSetShowHidden: (Boolean) -> Unit,
     onSetSortMode: (SortMode) -> Unit,
-    onCycleTheme: () -> Unit
+    onCycleTheme: () -> Unit,
+    onSetShowThumbnails: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -291,6 +285,13 @@ fun FileBrowserScreen(
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text(if (showThumbnails) "Miniaturas: activadas" else "Miniaturas: desactivadas") },
+                                onClick = {
+                                    onSetShowThumbnails(!showThumbnails)
+                                    moreMenuOpen = false
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = {
                                     Text(
                                         "Tema: " + when (themeMode) {
@@ -352,6 +353,7 @@ fun FileBrowserScreen(
                             FileRow(
                                 item = item,
                                 favorite = item.path in favorites,
+                                useThumbnails = showThumbnails,
                                 onOpen = {
                                     if (item.isDirectory) {
                                         currentPath = item.path
@@ -366,35 +368,21 @@ fun FileBrowserScreen(
                     }
                 }
             } else {
-                AnimatedContent(
-                    targetState = currentPath,
-                    transitionSpec = {
-                        val entering = targetState.startsWith(initialState)
-                        if (entering) {
-                            (slideInHorizontally(tween(200)) { it / 3 } + fadeIn(tween(200))) togetherWith
-                                (slideOutHorizontally(tween(200)) { -it / 3 } + fadeOut(tween(200)))
-                        } else {
-                            (slideInHorizontally(tween(200)) { -it / 3 } + fadeIn(tween(200))) togetherWith
-                                (slideOutHorizontally(tween(200)) { it / 3 } + fadeOut(tween(200)))
-                        }
-                    },
-                    label = "folder"
-                ) { path ->
-                    FolderContent(
-                        path = path,
-                        startPath = startPath,
-                        storages = storages,
-                        cacheVersion = cacheVersion,
-                        showHidden = showHidden,
-                        sortMode = sortMode,
-                        favorites = favorites,
-                        loading = loading,
-                        scrollPositions = scrollPositions,
-                        onNavigate = { currentPath = it },
-                        onOpenFile = { openFileWith(context, File(it)) },
-                        onMenu = { menuTarget = File(it) }
-                    )
-                }
+                FolderContent(
+                    path = currentPath,
+                    startPath = startPath,
+                    storages = storages,
+                    cacheVersion = cacheVersion,
+                    showHidden = showHidden,
+                    sortMode = sortMode,
+                    favorites = favorites,
+                    showThumbnails = showThumbnails,
+                    loading = loading,
+                    scrollPositions = scrollPositions,
+                    onNavigate = { currentPath = it },
+                    onOpenFile = { openFileWith(context, File(it)) },
+                    onMenu = { menuTarget = File(it) }
+                )
             }
         }
     }
@@ -567,6 +555,7 @@ private fun FolderContent(
     showHidden: Boolean,
     sortMode: SortMode,
     favorites: Set<String>,
+    showThumbnails: Boolean,
     loading: Boolean,
     scrollPositions: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Int>,
     onNavigate: (String) -> Unit,
@@ -630,6 +619,7 @@ private fun FolderContent(
                     FileRow(
                         item = item,
                         favorite = item.path in favorites,
+                        useThumbnails = showThumbnails,
                         onOpen = {
                             if (item.isDirectory) onNavigate(item.path) else onOpenFile(item.path)
                         },
@@ -666,6 +656,7 @@ fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVec
 fun FileRow(
     item: FileItem,
     favorite: Boolean,
+    useThumbnails: Boolean,
     onOpen: () -> Unit,
     onMenu: () -> Unit
 ) {
@@ -676,7 +667,16 @@ fun FileRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FileThumbnail(item = item, modifier = Modifier.size(40.dp))
+        if (useThumbnails) {
+            FileThumbnail(item = item, modifier = Modifier.size(40.dp))
+        } else {
+            Icon(
+                imageVector = if (item.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+                contentDescription = null,
+                tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else Color.Gray,
+                modifier = Modifier.size(40.dp)
+            )
+        }
         Spacer(Modifier.size(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

@@ -12,17 +12,29 @@ android {
         applicationId = "com.example.filemanager"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("../keystore/release.p12")
+            storePassword = "filemanager2024"
+            keyAlias = "filemanager"
+            keyPassword = "filemanager2024"
+            storeType = "PKCS12"
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

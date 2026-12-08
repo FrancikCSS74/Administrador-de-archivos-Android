@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -41,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -68,7 +68,9 @@ class MainActivity : ComponentActivity() {
             if (hasAllFilesAccess) {
                 AppRoot(startDirectory = externalStorageStart())
             } else {
-                MaterialTheme(colorScheme = lightColorScheme()) {
+                MaterialTheme(
+                    colorScheme = lightColorScheme(primary = Color(0xFF149C50), secondary = Color(0xFF28C870))
+                ) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
@@ -114,12 +116,7 @@ fun PermissionScreen(onRequest: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = Icons.Filled.Folder,
-            contentDescription = null,
-            modifier = Modifier.size(72.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
+        FolderIcon(modifier = Modifier.size(72.dp))
         Spacer(Modifier.size(16.dp))
         Text(
             text = "Se necesita acceso a todos los archivos para explorar tu almacenamiento.",
@@ -204,16 +201,25 @@ fun AppRoot(startDirectory: File) {
         prefs.edit().putString("theme_mode", next.name).apply()
     }
 
-    MaterialTheme(
-        colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme()
-    ) {
+    val colorScheme = if (useDarkTheme) {
+        darkColorScheme(
+            primary = Color(0xFF28C870),
+            secondary = Color(0xFF55D98F)
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF149C50),
+            secondary = Color(0xFF28C870)
+        )
+    }
+    MaterialTheme(colorScheme = colorScheme) {
         Scaffold(
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
                         selected = tab == 0,
                         onClick = { tab = 0 },
-                        icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                        icon = { FolderIcon() },
                         label = { Text("Explorar") }
                     )
                     NavigationBarItem(

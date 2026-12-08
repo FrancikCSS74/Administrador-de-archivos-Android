@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -103,12 +102,7 @@ object Thumbnails {
 @Composable
 fun FileThumbnail(item: FileItem, modifier: Modifier = Modifier) {
     if (item.isDirectory) {
-        Icon(
-            imageVector = Icons.Filled.Folder,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = modifier
-        )
+        FolderIcon(modifier = modifier)
         return
     }
     if (!Thumbnails.supports(item)) {

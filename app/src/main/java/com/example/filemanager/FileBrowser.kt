@@ -885,12 +885,7 @@ private fun GridItem(
                         modifier = Modifier.size(48.dp)
                     )
                 } else if (isDirectory) {
-                    Icon(
-                        imageVector = Icons.Filled.Folder,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(48.dp)
-                    )
+                    FolderIcon(modifier = Modifier.size(48.dp))
                 } else if (useThumbnails && item != null) {
                     FileThumbnail(
                         item = item,
@@ -974,11 +969,13 @@ fun FileRow(
         }
         if (useThumbnails) {
             FileThumbnail(item = item, modifier = Modifier.size(40.dp))
+        } else if (item.isDirectory) {
+            FolderIcon(modifier = Modifier.size(40.dp))
         } else {
             Icon(
-                imageVector = if (item.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+                imageVector = Icons.Filled.Description,
                 contentDescription = null,
-                tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else Color.Gray,
+                tint = Color.Gray,
                 modifier = Modifier.size(40.dp)
             )
         }

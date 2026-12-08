@@ -20,6 +20,8 @@ App nativa en **Kotlin + Jetpack Compose** que permite explorar el almacenamient
 - **Miniaturas** de imágenes y videos en todas las listas (con caché en memoria).
 - **Tema** claro/oscuro o automático según el sistema (menú ⋮ en Explorar).
 - **Espacio**: pestaña con almacenamiento usado/libre y tamaño por categorías.
+- **Tarjeta SD**: sección «Ubicaciones» en Inicio para entrar a la tarjeta SD y otros almacenamientos.
+- **Navegación fluida**: migas de pan clicables, caché de carpetas (volver atrás es instantáneo), animación de deslizamiento al entrar/salir y posición de scroll restaurada.
 
 ## Instalar sin Android Studio
 

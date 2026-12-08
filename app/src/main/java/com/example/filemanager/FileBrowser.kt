@@ -2,7 +2,14 @@ package com.example.filemanager
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Archive
@@ -29,6 +37,7 @@ import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sort
@@ -52,19 +61,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -91,10 +104,9 @@ fun FileBrowserScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
-    var currentPath by rememberSaveable { mutableStateOf(startDirectory.absolutePath) }
-    var lastLoadedPath by rememberSaveable { mutableStateOf("") }
-    var refreshKey by remember { mutableIntStateOf(0) }
-    var entries by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    val startPath = startDirectory.absolutePath
+    var currentPath by rememberSaveable { mutableStateOf(startPath) }
+    var cacheVersion by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var searchActive by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -106,16 +118,15 @@ fun FileBrowserScreen(
     var detailsTarget by remember { mutableStateOf<File?>(null) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var moreMenuOpen by remember { mutableStateOf(false) }
+    val scrollPositions = remember { mutableStateMapOf<String, Int>() }
+    val storages = remember { FileOps.storageRoots(context).filter { it.path != startPath } }
 
-    LaunchedEffect(currentPath, showHidden, sortMode, refreshKey) {
-        if (currentPath != lastLoadedPath) {
-            loading = true
-            lastLoadedPath = currentPath
+    LaunchedEffect(currentPath, showHidden, sortMode, cacheVersion) {
+        loading = FileOps.peekDirCache(File(currentPath), showHidden, sortMode) == null
+        withContext(Dispatchers.IO) {
+            FileOps.listItemsCached(File(currentPath), showHidden, sortMode)
         }
-        val fresh = withContext(Dispatchers.IO) {
-            FileOps.listSorted(File(currentPath), showHidden, sortMode).map { it.toFileItem() }
-        }
-        entries = fresh
+        cacheVersion++
         loading = false
     }
 
@@ -130,7 +141,7 @@ fun FileBrowserScreen(
         }
     }
 
-    val searchResults by produceState<List<FileItem>?>(null, debouncedQuery, currentPath, showHidden, refreshKey) {
+    val searchResults by produceState<List<FileItem>?>(null, debouncedQuery, currentPath, showHidden) {
         if (debouncedQuery.isBlank()) {
             value = null
         } else {
@@ -156,16 +167,25 @@ fun FileBrowserScreen(
             }
             activity?.runOnUiThread {
                 showToast(context, if (ok) successMessage else "No se pudo completar la operación")
-                refreshKey++
+                if (ok) {
+                    FileOps.invalidateDirCache()
+                    FileOps.invalidateCategoryCache()
+                }
+                cacheVersion++
             }
         }.start()
     }
 
     fun goUp() {
-        currentPath = File(currentPath).parentFile?.absolutePath ?: startDirectory.absolutePath
+        val parent = File(currentPath).parentFile
+        currentPath = when {
+            parent == null -> startPath
+            parent.absolutePath == "/" && currentPath != startPath -> startPath
+            else -> parent.absolutePath
+        }
     }
 
-    BackHandler(enabled = currentPath != startDirectory.absolutePath || searchActive) {
+    BackHandler(enabled = currentPath != startPath || searchActive) {
         if (searchActive) {
             searchActive = false
             query = ""
@@ -179,7 +199,13 @@ fun FileBrowserScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = currentPath,
+                        text = when {
+                            currentPath == startPath -> "Inicio"
+                            currentPath.startsWith(startPath) ->
+                                currentPath.removePrefix(startPath).trim('/').substringBefore('/')
+                            else -> storages.firstOrNull { currentPath.startsWith(it.path) }?.label
+                                ?: currentPath
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -190,7 +216,7 @@ fun FileBrowserScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                         }
                     } else {
-                        IconButton(onClick = { currentPath = startDirectory.absolutePath }) {
+                        IconButton(onClick = { currentPath = startPath }) {
                             Icon(Icons.Filled.Home, contentDescription = "Inicio")
                         }
                     }
@@ -305,24 +331,22 @@ fun FileBrowserScreen(
                     }
                 )
             }
-            val displayList = searchResults ?: entries
-            when {
-                loading && searchResults == null && entries.isEmpty() -> {
+            BreadcrumbBar(
+                currentPath = currentPath,
+                startPath = startPath,
+                onSelect = { currentPath = it }
+            )
+            HorizontalDivider()
+
+            val searchList = searchResults
+            if (searchList != null) {
+                if (searchList.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        Text("Sin resultados para «$query»", style = MaterialTheme.typography.bodyLarge)
                     }
-                }
-                displayList.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            if (query.isNotBlank()) "Sin resultados para «$query»" else "Carpeta vacía",
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    }
-                }
-                else -> {
+                } else {
                     LazyColumn {
-                        items(displayList, key = { it.path }) { item ->
+                        items(searchList, key = { it.path }) { item ->
                             FileRow(
                                 item = item,
                                 favorite = item.path in favorites,
@@ -338,6 +362,36 @@ fun FileBrowserScreen(
                             HorizontalDivider()
                         }
                     }
+                }
+            } else {
+                AnimatedContent(
+                    targetState = currentPath,
+                    transitionSpec = {
+                        val entering = targetState.startsWith(initialState)
+                        if (entering) {
+                            (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { -it / 3 } + fadeOut())
+                        } else {
+                            (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { it / 3 } + fadeOut())
+                        }
+                    },
+                    label = "folder"
+                ) { path ->
+                    FolderContent(
+                        path = path,
+                        startPath = startPath,
+                        storages = storages,
+                        cacheVersion = cacheVersion,
+                        showHidden = showHidden,
+                        sortMode = sortMode,
+                        favorites = favorites,
+                        loading = loading,
+                        scrollPositions = scrollPositions,
+                        onNavigate = { currentPath = it },
+                        onOpenFile = { openFileWith(context, File(it)) },
+                        onMenu = { menuTarget = File(it) }
+                    )
                 }
             }
         }
@@ -503,6 +557,90 @@ fun FileBrowserScreen(
 }
 
 @Composable
+private fun FolderContent(
+    path: String,
+    startPath: String,
+    storages: List<FileOps.StorageRoot>,
+    cacheVersion: Int,
+    showHidden: Boolean,
+    sortMode: SortMode,
+    favorites: Set<String>,
+    loading: Boolean,
+    scrollPositions: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Int>,
+    onNavigate: (String) -> Unit,
+    onOpenFile: (String) -> Unit,
+    onMenu: (String) -> Unit
+) {
+    val items = remember(path, cacheVersion, showHidden, sortMode) {
+        FileOps.peekDirCache(File(path), showHidden, sortMode) ?: emptyList()
+    }
+    val listState = remember(path) { LazyListState(scrollPositions[path] ?: 0) }
+    DisposableEffect(path) {
+        onDispose { scrollPositions[path] = listState.firstVisibleItemIndex }
+    }
+
+    when {
+        items.isEmpty() && loading -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+        items.isEmpty() -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Carpeta vacía", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        else -> {
+            LazyColumn(state = listState) {
+                if (path == startPath && storages.isNotEmpty()) {
+                    item("storages-title") {
+                        Text(
+                            text = "Ubicaciones",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    items(storages, key = { "storage-${it.path}" }) { storage ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(storage.path) }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SdCard,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Spacer(Modifier.size(12.dp))
+                            Text(storage.label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        HorizontalDivider()
+                    }
+                    item("storages-divider") {
+                        HorizontalDivider(thickness = 2.dp)
+                    }
+                }
+                items(items, key = { it.path }) { item ->
+                    FileRow(
+                        item = item,
+                        favorite = item.path in favorites,
+                        onOpen = {
+                            if (item.isDirectory) onNavigate(item.path) else onOpenFile(item.path)
+                        },
+                        onMenu = { onMenu(item.path) }
+                    )
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     Row(
         modifier = Modifier
@@ -568,6 +706,62 @@ fun FileRow(
         }
         IconButton(onClick = onMenu) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Opciones")
+        }
+    }
+}
+
+@Composable
+private fun BreadcrumbBar(currentPath: String, startPath: String, onSelect: (String) -> Unit) {
+    val segments = remember(currentPath, startPath) {
+        buildList {
+            if (currentPath.startsWith(startPath)) {
+                add(startPath to "Inicio")
+                val relative = currentPath.removePrefix(startPath).trim('/')
+                if (relative.isNotEmpty()) {
+                    var accumulator = startPath.trimEnd('/')
+                    relative.split('/').forEach { segment ->
+                        accumulator = "$accumulator/$segment"
+                        add(accumulator to segment)
+                    }
+                }
+            } else {
+                var accumulator = ""
+                currentPath.trim('/').split('/').forEach { segment ->
+                    accumulator = "$accumulator/$segment"
+                    add(accumulator to segment)
+                }
+            }
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        segments.forEachIndexed { index, (path, label) ->
+            if (index > 0) {
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (index == segments.lastIndex) FontWeight.Bold else FontWeight.Normal
+                ),
+                color = if (index == segments.lastIndex) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                modifier = Modifier.clickable { onSelect(path) }
+            )
         }
     }
 }

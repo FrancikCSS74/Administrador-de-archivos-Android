@@ -1,5 +1,6 @@
 package com.example.filemanager
 
+import android.content.Context
 import android.os.Environment
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -29,6 +30,54 @@ data class FileItem(
 fun File.toFileItem() = FileItem(absolutePath, name, isDirectory, length(), lastModified())
 
 object FileOps {
+
+    data class StorageRoot(val label: String, val path: String)
+
+    fun storageRoots(context: Context): List<StorageRoot> {
+        val result = mutableListOf<StorageRoot>()
+        val primary = Environment.getExternalStorageDirectory()
+        if (primary != null && primary.canRead()) {
+            result.add(StorageRoot("Interno", primary.absolutePath))
+        }
+        var sdCount = 0
+        context.getExternalFilesDirs(null).forEach { filesDir ->
+            var root: File? = filesDir
+            repeat(4) { root = root?.parentFile }
+            val r = root
+            if (r != null && r.exists() && r.canRead() &&
+                r.absolutePath != primary?.absolutePath &&
+                result.none { it.path == r.absolutePath }
+            ) {
+                sdCount++
+                val label = if (sdCount == 1) "Tarjeta SD" else "Tarjeta SD $sdCount"
+                result.add(StorageRoot(label, r.absolutePath))
+            }
+        }
+        return result
+    }
+
+    private val dirCache = HashMap<String, List<FileItem>>()
+
+    private fun dirCacheKey(dir: File, showHidden: Boolean, sort: SortMode): String =
+        "${dir.absolutePath}|$showHidden|${sort.name}"
+
+    fun peekDirCache(dir: File, showHidden: Boolean, sort: SortMode): List<FileItem>? =
+        synchronized(dirCache) { dirCache[dirCacheKey(dir, showHidden, sort)] }
+
+    fun listItemsCached(dir: File, showHidden: Boolean, sort: SortMode): List<FileItem> {
+        val key = dirCacheKey(dir, showHidden, sort)
+        synchronized(dirCache) { dirCache[key]?.let { return it } }
+        val items = listSorted(dir, showHidden, sort).map { it.toFileItem() }
+        synchronized(dirCache) {
+            if (dirCache.size > 80) dirCache.clear()
+            dirCache[key] = items
+        }
+        return items
+    }
+
+    fun invalidateDirCache() {
+        synchronized(dirCache) { dirCache.clear() }
+    }
 
     fun listSorted(dir: File, showHidden: Boolean, sort: SortMode = SortMode.NAME_ASC): List<File> {
         val entries = dir.listFiles { f -> f != null && (showHidden || !f.name.startsWith(".")) }

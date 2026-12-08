@@ -190,6 +190,7 @@ private fun CategoryFileList(
             val activity = context as? android.app.Activity
             activity?.runOnUiThread {
                 showToast(context, if (ok) "Eliminado" else "No se pudo eliminar")
+                FileOps.invalidateDirCache()
                 FileOps.invalidateCategoryCache()
                 refreshKey++
             }

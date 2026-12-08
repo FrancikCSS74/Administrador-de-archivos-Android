@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.filemanager"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.8.1"
     }
 
     signingConfigs {

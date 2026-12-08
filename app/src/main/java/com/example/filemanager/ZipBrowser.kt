@@ -1,6 +1,7 @@
 package com.example.filemanager
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,16 @@ fun ZipBrowserScreen(
     var extractTarget by remember { mutableStateOf<ZipEntryInfo?>(null) }
     val destDir = zipFile.parentFile
 
+    fun goUpInZip() {
+        prefix = prefix.dropLast(1).substringBeforeLast('/').let {
+            if (it.isEmpty()) "" else "$it/"
+        }
+    }
+
+    BackHandler {
+        if (prefix.isEmpty()) onClose() else goUpInZip()
+    }
+
     LaunchedEffect(zipFile) {
         entries = withContext(Dispatchers.IO) {
             try {
@@ -100,13 +111,7 @@ fun ZipBrowserScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (prefix.isEmpty()) {
-                            onClose()
-                        } else {
-                            prefix = prefix.dropLast(1).substringBeforeLast('/').let {
-                                if (it.isEmpty()) "" else "$it/"
-                            }
-                        }
+                        if (prefix.isEmpty()) onClose() else goUpInZip()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                     }

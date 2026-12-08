@@ -160,13 +160,20 @@ object FileOps {
     fun copyRecursively(source: File, target: File): Result<File> {
         val destination = resolveAutoRename(target)
         return try {
-            source.copyTo(destination, overwrite = false)
+            val sourceCanon = source.canonicalPath
+            val destCanon = destination.canonicalPath
+            if (destCanon == sourceCanon || destCanon.startsWith(sourceCanon + File.separator)) {
+                return Result.failure(IOException("No se puede copiar una carpeta dentro de sí misma"))
+            }
             if (source.isDirectory) {
+                destination.mkdirs()
                 source.walk().filter { it != source }.forEach { child ->
                     val relative = child.absolutePath.removePrefix(source.absolutePath)
                     val dest = File(destination, relative.trimStart('/'))
                     if (child.isDirectory) dest.mkdirs() else child.copyTo(dest, overwrite = false)
                 }
+            } else {
+                source.copyTo(destination, overwrite = false)
             }
             Result.success(destination)
         } catch (e: IOException) {
@@ -176,6 +183,13 @@ object FileOps {
 
     fun moveRecursively(source: File, target: File): Result<File> {
         val destination = resolveAutoRename(target)
+        val sourceCanon = source.canonicalPath
+        if (source.isDirectory &&
+            (destination.canonicalPath == sourceCanon ||
+                destination.canonicalPath.startsWith(sourceCanon + File.separator))
+        ) {
+            return Result.failure(IOException("No se puede mover una carpeta dentro de sí misma"))
+        }
         val result = if (source.renameTo(destination)) {
             Result.success(destination)
         } else {
@@ -232,8 +246,10 @@ object FileOps {
                 while (zipEntries.hasMoreElements()) {
                     val entry = zipEntries.nextElement()
                     if (entry.isDirectory) continue
-                    val matches = prefixes.isEmpty() ||
-                        prefixes.any { p -> entry.name.trimEnd('/') == p.trimEnd('/') || entry.name.startsWith(p) }
+                    val matches = prefixes.isEmpty() || prefixes.any { p ->
+                        val dir = p.trimEnd('/')
+                        entry.name.trimEnd('/') == dir || entry.name.startsWith("$dir/")
+                    }
                     if (!matches) continue
                     val outFile = File(destDir, entry.name)
                     val canonical = outFile.canonicalPath

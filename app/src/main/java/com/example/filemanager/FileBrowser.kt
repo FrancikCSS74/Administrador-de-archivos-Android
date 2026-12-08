@@ -129,6 +129,7 @@ fun FileBrowserScreen(
     val startPath = startDirectory.absolutePath
     var currentPath by rememberSaveable { mutableStateOf(startPath) }
     var cacheVersion by remember { mutableIntStateOf(0) }
+    var dirItems by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     LaunchedEffect(navigateTarget) {
         if (navigateTarget != null) {
             currentPath = navigateTarget
@@ -153,8 +154,10 @@ fun FileBrowserScreen(
     val storages = remember { FileOps.storageRoots(context).filter { it.path != startPath } }
 
     LaunchedEffect(currentPath, showHidden, sortMode, cacheVersion) {
-        loading = FileOps.peekDirCache(File(currentPath), showHidden, sortMode) == null
-        withContext(Dispatchers.IO) {
+        val cached = FileOps.peekDirCache(File(currentPath), showHidden, sortMode)
+        loading = cached == null
+        if (cached == null) dirItems = emptyList()
+        dirItems = withContext(Dispatchers.IO) {
             FileOps.listItemsCached(File(currentPath), showHidden, sortMode)
         }
         loading = false
@@ -255,10 +258,8 @@ fun FileBrowserScreen(
                     },
                     actions = {
                         IconButton(onClick = {
-                            val all = FileOps.peekDirCache(File(currentPath), showHidden, sortMode)
-                                ?: emptyList()
                             selectedPaths.clear()
-                            selectedPaths.addAll(all.map { it.path })
+                            selectedPaths.addAll(dirItems.map { it.path })
                         }) {
                             Icon(Icons.Filled.SelectAll, contentDescription = "Seleccionar todo")
                         }
@@ -495,7 +496,7 @@ fun FileBrowserScreen(
                             path = currentPath,
                             startPath = startPath,
                             storages = storages,
-                            cacheVersion = cacheVersion,
+                            items = dirItems,
                             showHidden = showHidden,
                             sortMode = sortMode,
                             favorites = favorites,
@@ -616,7 +617,7 @@ fun FileBrowserScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = newName.isNotBlank() && newName != target.name,
+                    enabled = newName.isNotBlank() && newName != target.name && !newName.contains('/'),
                     onClick = {
                         val renamed = File(target.parentFile, newName.trim())
                         if (renamed.exists()) {
@@ -705,7 +706,7 @@ private fun FolderContent(
     path: String,
     startPath: String,
     storages: List<FileOps.StorageRoot>,
-    cacheVersion: Int,
+    items: List<FileItem>,
     showHidden: Boolean,
     sortMode: SortMode,
     favorites: Set<String>,
@@ -720,9 +721,6 @@ private fun FolderContent(
     onMenu: (String) -> Unit,
     onToggleSelect: (String) -> Unit
 ) {
-    val items = remember(path, cacheVersion, showHidden, sortMode) {
-        FileOps.peekDirCache(File(path), showHidden, sortMode) ?: emptyList()
-    }
     val listState = remember(path) { LazyListState(scrollPositions[path] ?: 0) }
     DisposableEffect(path) {
         onDispose { scrollPositions[path] = listState.firstVisibleItemIndex }

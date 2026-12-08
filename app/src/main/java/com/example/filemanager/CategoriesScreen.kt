@@ -17,11 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -116,17 +115,37 @@ private fun CategoryFileList(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var files by remember { mutableStateOf<List<File>>(emptyList()) }
+    var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var forceRefresh by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<File?>(null) }
     var deleteTarget by remember { mutableStateOf<File?>(null) }
     var detailsTarget by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(category, refreshKey) {
-        loading = true
-        files = withContext(Dispatchers.IO) { FileOps.filesForCategory(category) }
+        loading = files.isEmpty()
+        files = withContext(Dispatchers.IO) {
+            FileOps.filesForCategory(category, forceRefresh = forceRefresh)
+        }
+        forceRefresh = false
         loading = false
+    }
+
+    fun deleteFile(target: File) {
+        Thread {
+            val ok = try {
+                target.deleteRecursively()
+            } catch (e: Exception) {
+                false
+            }
+            val activity = context as? android.app.Activity
+            activity?.runOnUiThread {
+                showToast(context, if (ok) "Eliminado" else "No se pudo eliminar")
+                FileOps.invalidateCategoryCache()
+                refreshKey++
+            }
+        }.start()
     }
 
     Scaffold(
@@ -136,6 +155,14 @@ private fun CategoryFileList(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        forceRefresh = true
+                        refreshKey++
+                    }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Actualizar")
                     }
                 }
             )
@@ -155,12 +182,12 @@ private fun CategoryFileList(
                 }
                 else -> {
                     LazyColumn {
-                        items(files, key = { it.absolutePath }) { file ->
+                        items(files, key = { it.path }) { item ->
                             FileRow(
-                                file = file,
-                                favorite = file.absolutePath in favorites,
-                                onOpen = { openFileWith(context, file) },
-                                onMenu = { menuTarget = file }
+                                item = item,
+                                favorite = item.path in favorites,
+                                onOpen = { openFileWith(context, File(item.path)) },
+                                onMenu = { menuTarget = File(item.path) }
                             )
                             HorizontalDivider()
                         }
@@ -212,18 +239,7 @@ private fun CategoryFileList(
         onDismiss = { deleteTarget = null },
         onConfirm = { target ->
             deleteTarget = null
-            Thread {
-                val ok = try {
-                    target.deleteRecursively()
-                } catch (e: Exception) {
-                    false
-                }
-                val activity = context as? android.app.Activity
-                activity?.runOnUiThread {
-                    showToast(context, if (ok) "Eliminado" else "No se pudo eliminar")
-                    refreshKey++
-                }
-            }.start()
+            deleteFile(target)
         }
     )
 

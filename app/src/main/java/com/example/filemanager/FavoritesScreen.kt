@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,15 +43,17 @@ fun FavoritesScreen(
 ) {
     val context = LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
+    var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var menuTarget by remember { mutableStateOf<File?>(null) }
     var deleteTarget by remember { mutableStateOf<File?>(null) }
     var detailsTarget by remember { mutableStateOf<File?>(null) }
 
-    val files = remember(favorites, refreshKey) {
-        favorites.mapNotNull { path ->
-            val f = File(path)
-            if (f.exists()) f else null
-        }.sortedBy { it.name.lowercase() }
+    LaunchedEffect(favorites, refreshKey) {
+        files = withContext(Dispatchers.IO) {
+            favorites.mapNotNull { path ->
+                File(path).takeIf { it.exists() }
+            }.map { it.toFileItem() }.sortedBy { it.name.lowercase() }
+        }
     }
 
     Scaffold(
@@ -61,18 +66,18 @@ fun FavoritesScreen(
                 }
             } else {
                 LazyColumn {
-                    items(files, key = { it.absolutePath }) { file ->
+                    items(files, key = { it.path }) { item ->
                         FileRow(
-                            file = file,
+                            item = item,
                             favorite = true,
                             onOpen = {
-                                if (file.isDirectory) {
+                                if (item.isDirectory) {
                                     showToast(context, "Los favoritos se abren desde Explorar")
                                 } else {
-                                    openFileWith(context, file)
+                                    openFileWith(context, File(item.path))
                                 }
                             },
-                            onMenu = { menuTarget = file }
+                            onMenu = { menuTarget = File(item.path) }
                         )
                         HorizontalDivider()
                     }

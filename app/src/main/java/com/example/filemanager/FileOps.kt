@@ -18,6 +18,16 @@ enum class SortMode { NAME_ASC, NAME_DESC, SIZE_DESC, MODIFIED_DESC }
 
 data class DirStats(val fileCount: Int, val totalBytes: Long)
 
+data class FileItem(
+    val path: String,
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long,
+    val lastModified: Long
+)
+
+fun File.toFileItem() = FileItem(absolutePath, name, isDirectory, length(), lastModified())
+
 object FileOps {
 
     fun listSorted(dir: File, showHidden: Boolean, sort: SortMode = SortMode.NAME_ASC): List<File> {
@@ -154,11 +164,39 @@ object FileOps {
         return DirStats(count, bytes)
     }
 
-    fun filesForCategory(category: Category, limit: Int = 300): List<File> {
+    private const val CATEGORY_CACHE_TTL_MS = 30_000L
+    private val categoryCache = mutableMapOf<String, Pair<Long, List<FileItem>>>()
+
+    fun invalidateCategoryCache() {
+        synchronized(categoryCache) { categoryCache.clear() }
+    }
+
+    fun filesForCategory(
+        category: Category,
+        limit: Int = 300,
+        forceRefresh: Boolean = false
+    ): List<FileItem> {
+        val key = category.label
+        if (!forceRefresh) {
+            synchronized(categoryCache) {
+                categoryCache[key]?.let { (timestamp, cached) ->
+                    if (System.currentTimeMillis() - timestamp < CATEGORY_CACHE_TTL_MS) {
+                        return cached
+                    }
+                }
+            }
+        }
+        val result = scanCategory(category, limit)
+        synchronized(categoryCache) { categoryCache[key] = System.currentTimeMillis() to result }
+        return result
+    }
+
+    private fun scanCategory(category: Category, limit: Int): List<FileItem> {
         category.specialDir?.let { dir ->
             return (dir.listFiles { f -> f.isFile && !f.name.startsWith(".") } ?: emptyArray())
                 .sortedByDescending { it.lastModified() }
                 .take(limit)
+                .map { it.toFileItem() }
         }
         val extensions = category.extensions ?: return emptyList()
         val root = Environment.getExternalStorageDirectory() ?: return emptyList()
@@ -171,6 +209,7 @@ object FileOps {
             .toList()
             .sortedByDescending { it.lastModified() }
             .take(limit)
+            .map { it.toFileItem() }
     }
 
     fun formatSize(bytes: Long): String = when {
@@ -180,8 +219,11 @@ object FileOps {
         else -> String.format(Locale.getDefault(), "%.2f GB", bytes / (1024.0 * 1024 * 1024))
     }
 
-    fun formatModified(millis: Long): String =
-        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(millis))
+    private val dateFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    }
+
+    fun formatModified(millis: Long): String = dateFormat.get().format(Date(millis))
 
     fun mimeTypeOf(file: File): String {
         val ext = file.extension.lowercase(Locale.getDefault())

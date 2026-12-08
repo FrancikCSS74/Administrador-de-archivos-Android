@@ -1,6 +1,7 @@
 package com.example.filemanager
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,10 +68,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import java.io.File
 
 private const val FAVORITE_COLOR = 0xFFFFB300
+private const val SEARCH_DEBOUNCE_MS = 300L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,8 +90,9 @@ fun FileBrowserScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     var currentPath by rememberSaveable { mutableStateOf(startDirectory.absolutePath) }
+    var lastLoadedPath by rememberSaveable { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
-    var entries by remember { mutableStateOf<List<File>>(emptyList()) }
+    var entries by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var searchActive by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -100,26 +106,42 @@ fun FileBrowserScreen(
     var moreMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentPath, showHidden, sortMode, refreshKey) {
-        loading = true
-        entries = withContext(Dispatchers.IO) {
-            FileOps.listSorted(File(currentPath), showHidden, sortMode)
+        if (currentPath != lastLoadedPath) {
+            loading = true
+            lastLoadedPath = currentPath
         }
+        val fresh = withContext(Dispatchers.IO) {
+            FileOps.listSorted(File(currentPath), showHidden, sortMode).map { it.toFileItem() }
+        }
+        entries = fresh
         loading = false
     }
 
-    val searchResults by produceState<List<File>?>(null, query, currentPath, showHidden, refreshKey) {
-        if (query.isBlank()) {
+    val debouncedQuery by produceState(initialValue = "") {
+        snapshotFlow { query }.collectLatest { q ->
+            if (q.isBlank()) {
+                value = ""
+            } else {
+                delay(SEARCH_DEBOUNCE_MS)
+                value = q
+            }
+        }
+    }
+
+    val searchResults by produceState<List<FileItem>?>(null, debouncedQuery, currentPath, showHidden, refreshKey) {
+        if (debouncedQuery.isBlank()) {
             value = null
         } else {
+            val term = debouncedQuery
             value = withContext(Dispatchers.IO) {
                 File(currentPath).walkTopDown().maxDepth(5)
                     .filter {
                         it.isFile && (showHidden || !it.name.startsWith(".")) &&
-                            it.name.contains(query, ignoreCase = true)
+                            it.name.contains(term, ignoreCase = true)
                     }
                     .take(300)
                     .toList()
-            }
+            }.map { it.toFileItem() }
         }
     }
 
@@ -137,6 +159,19 @@ fun FileBrowserScreen(
         }.start()
     }
 
+    fun goUp() {
+        currentPath = File(currentPath).parentFile?.absolutePath ?: startDirectory.absolutePath
+    }
+
+    BackHandler(enabled = currentPath != startDirectory.absolutePath || searchActive) {
+        if (searchActive) {
+            searchActive = false
+            query = ""
+        } else {
+            goUp()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -149,10 +184,7 @@ fun FileBrowserScreen(
                 },
                 navigationIcon = {
                     if (currentPath != "/") {
-                        IconButton(onClick = {
-                            currentPath = File(currentPath).parentFile?.absolutePath
-                                ?: startDirectory.absolutePath
-                        }) {
+                        IconButton(onClick = { goUp() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                         }
                     } else {
@@ -258,7 +290,7 @@ fun FileBrowserScreen(
             }
             val displayList = searchResults ?: entries
             when {
-                loading && searchResults == null -> {
+                loading && searchResults == null && entries.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
@@ -273,18 +305,18 @@ fun FileBrowserScreen(
                 }
                 else -> {
                     LazyColumn {
-                        items(displayList, key = { it.absolutePath }) { file ->
+                        items(displayList, key = { it.path }) { item ->
                             FileRow(
-                                file = file,
-                                favorite = file.absolutePath in favorites,
+                                item = item,
+                                favorite = item.path in favorites,
                                 onOpen = {
-                                    if (file.isDirectory) {
-                                        currentPath = file.absolutePath
+                                    if (item.isDirectory) {
+                                        currentPath = item.path
                                     } else {
-                                        openFileWith(context, file)
+                                        openFileWith(context, File(item.path))
                                     }
                                 },
-                                onMenu = { menuTarget = file }
+                                onMenu = { menuTarget = File(item.path) }
                             )
                             HorizontalDivider()
                         }
@@ -475,7 +507,7 @@ fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVec
 
 @Composable
 fun FileRow(
-    file: File,
+    item: FileItem,
     favorite: Boolean,
     onOpen: () -> Unit,
     onMenu: () -> Unit
@@ -488,24 +520,24 @@ fun FileRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = if (file.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+            imageVector = if (item.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
             contentDescription = null,
-            tint = if (file.isDirectory) MaterialTheme.colorScheme.primary else Color.Gray,
+            tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else Color.Gray,
             modifier = Modifier.size(32.dp)
         )
         Spacer(Modifier.size(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = file.name,
+                text = item.name,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (file.isDirectory) {
-                    "Carpeta · ${FileOps.formatModified(file.lastModified())}"
+                text = if (item.isDirectory) {
+                    "Carpeta · ${FileOps.formatModified(item.lastModified)}"
                 } else {
-                    "${FileOps.formatSize(file.length())} · ${FileOps.formatModified(file.lastModified())}"
+                    "${FileOps.formatSize(item.size)} · ${FileOps.formatModified(item.lastModified)}"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

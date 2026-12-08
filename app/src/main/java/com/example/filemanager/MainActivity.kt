@@ -163,6 +163,7 @@ fun AppRoot(startDirectory: File) {
             }.getOrDefault(ViewMode.LIST)
         )
     }
+    var pendingPath by remember { mutableStateOf<String?>(null) }
 
     fun toggleViewMode() {
         val next = if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
@@ -250,6 +251,8 @@ fun AppRoot(startDirectory: File) {
                         themeMode = themeMode,
                         showThumbnails = showThumbnails,
                         viewMode = viewMode,
+                        navigateTarget = pendingPath,
+                        onNavigateHandled = { pendingPath = null },
                         onToggleFavorite = ::toggleFavorite,
                         onSetShowHidden = ::setShowHidden,
                         onSetSortMode = ::setSortMode,
@@ -260,7 +263,11 @@ fun AppRoot(startDirectory: File) {
                     1 -> CategoriesScreen(
                         favorites = favorites,
                         showThumbnails = showThumbnails,
-                        onToggleFavorite = ::toggleFavorite
+                        onToggleFavorite = ::toggleFavorite,
+                        onOpenPath = { path ->
+                            pendingPath = path
+                            tab = 0
+                        }
                     )
                     2 -> FavoritesScreen(
                         favorites = favorites,

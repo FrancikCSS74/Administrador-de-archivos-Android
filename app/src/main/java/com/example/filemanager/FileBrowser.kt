@@ -115,6 +115,8 @@ fun FileBrowserScreen(
     themeMode: ThemeMode,
     showThumbnails: Boolean,
     viewMode: ViewMode,
+    navigateTarget: String? = null,
+    onNavigateHandled: () -> Unit = {},
     onToggleFavorite: (String) -> Unit,
     onSetShowHidden: (Boolean) -> Unit,
     onSetSortMode: (SortMode) -> Unit,
@@ -127,6 +129,12 @@ fun FileBrowserScreen(
     val startPath = startDirectory.absolutePath
     var currentPath by rememberSaveable { mutableStateOf(startPath) }
     var cacheVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(navigateTarget) {
+        if (navigateTarget != null) {
+            currentPath = navigateTarget
+            onNavigateHandled()
+        }
+    }
     var loading by remember { mutableStateOf(true) }
     var searchActive by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -149,7 +157,6 @@ fun FileBrowserScreen(
         withContext(Dispatchers.IO) {
             FileOps.listItemsCached(File(currentPath), showHidden, sortMode)
         }
-        cacheVersion++
         loading = false
     }
 

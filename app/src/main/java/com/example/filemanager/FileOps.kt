@@ -66,6 +66,57 @@ object FileOps {
         return result
     }
 
+    data class FolderUsage(val path: String, val name: String, val sizeBytes: Long)
+
+    private const val FOLDER_USAGE_CACHE_TTL_MS = 60_000L
+    private val folderUsageCache = HashMap<String, Pair<Long, List<FolderUsage>>>()
+
+    fun invalidateFolderUsageCache() {
+        synchronized(folderUsageCache) { folderUsageCache.clear() }
+    }
+
+    fun folderUsage(dir: File, limit: Int = 40, forceRefresh: Boolean = false): List<FolderUsage> {
+        val key = dir.absolutePath
+        if (!forceRefresh) {
+            synchronized(folderUsageCache) {
+                folderUsageCache[key]?.let { (timestamp, cached) ->
+                    if (System.currentTimeMillis() - timestamp < FOLDER_USAGE_CACHE_TTL_MS) {
+                        return cached
+                    }
+                }
+            }
+        }
+        val children = dir.listFiles() ?: return emptyList()
+        val folders = mutableListOf<FolderUsage>()
+        var looseBytes = 0L
+        for (child in children) {
+            if (child.isDirectory) {
+                if (child.name.startsWith(".")) continue
+                folders.add(
+                    FolderUsage(child.absolutePath, child.name, dirStats(child, limit = 200_000).totalBytes)
+                )
+            } else {
+                looseBytes += child.length()
+            }
+        }
+        folders.sortByDescending { it.sizeBytes }
+        if (folders.size > limit) {
+            val kept = folders.take(limit).toMutableList()
+            val otherBytes = folders.drop(limit).sumOf { it.sizeBytes }
+            if (otherBytes > 0) {
+                kept.add(FolderUsage("", "Otras carpetas", otherBytes))
+            }
+            folders.clear()
+            folders.addAll(kept)
+        }
+        if (looseBytes > 0) {
+            folders.add(FolderUsage("", "Archivos sueltos", looseBytes))
+        }
+        val result = folders.toList()
+        synchronized(folderUsageCache) { folderUsageCache[key] = System.currentTimeMillis() to result }
+        return result
+    }
+
     private val dirCache = HashMap<String, List<FileItem>>()
 
     private fun dirCacheKey(dir: File, showHidden: Boolean, sort: SortMode): String =
@@ -86,6 +137,7 @@ object FileOps {
     }
 
     fun invalidateDirCache() {
+        synchronized(folderUsageCache) { folderUsageCache.clear() }
         synchronized(dirCache) { dirCache.clear() }
     }
 

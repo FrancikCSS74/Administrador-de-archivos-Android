@@ -768,7 +768,7 @@ private fun FolderContent(
                         item = item,
                         isDirectory = item.isDirectory,
                         selected = item.path in selectedPaths,
-                        useThumbnails = useThumbnails,
+                        useThumbnails = showThumbnails,
                         storageIcon = false,
                         onClick = {
                             if (selectionMode) onToggleSelect(item.path)

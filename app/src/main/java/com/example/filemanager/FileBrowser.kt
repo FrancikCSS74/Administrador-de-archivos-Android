@@ -1,0 +1,603 @@
+package com.example.filemanager
+
+import android.app.Activity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderCopy
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private const val FAVORITE_COLOR = 0xFFFFB300
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FileBrowserScreen(
+    startDirectory: File,
+    showHidden: Boolean,
+    sortMode: SortMode,
+    favorites: Set<String>,
+    onToggleFavorite: (String) -> Unit,
+    onSetShowHidden: (Boolean) -> Unit,
+    onSetSortMode: (SortMode) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var currentPath by rememberSaveable { mutableStateOf(startDirectory.absolutePath) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    var entries by remember { mutableStateOf<List<File>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var searchActive by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var clipboard by remember { mutableStateOf<Pair<File, Boolean>?>(null) }
+    var showCreateFolder by remember { mutableStateOf(false) }
+    var menuTarget by remember { mutableStateOf<File?>(null) }
+    var renameTarget by remember { mutableStateOf<File?>(null) }
+    var deleteTarget by remember { mutableStateOf<File?>(null) }
+    var detailsTarget by remember { mutableStateOf<File?>(null) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentPath, showHidden, sortMode, refreshKey) {
+        loading = true
+        entries = withContext(Dispatchers.IO) {
+            FileOps.listSorted(File(currentPath), showHidden, sortMode)
+        }
+        loading = false
+    }
+
+    val searchResults by produceState<List<File>?>(null, query, currentPath, showHidden, refreshKey) {
+        if (query.isBlank()) {
+            value = null
+        } else {
+            value = withContext(Dispatchers.IO) {
+                File(currentPath).walkTopDown().maxDepth(5)
+                    .filter {
+                        it.isFile && (showHidden || !it.name.startsWith(".")) &&
+                            it.name.contains(query, ignoreCase = true)
+                    }
+                    .take(300)
+                    .toList()
+            }
+        }
+    }
+
+    fun runOp(successMessage: String, work: () -> Boolean) {
+        Thread {
+            val ok = try {
+                work()
+            } catch (e: Exception) {
+                false
+            }
+            activity?.runOnUiThread {
+                showToast(context, if (ok) successMessage else "No se pudo completar la operación")
+                refreshKey++
+            }
+        }.start()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = currentPath,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    if (currentPath != "/") {
+                        IconButton(onClick = {
+                            currentPath = File(currentPath).parentFile?.absolutePath
+                                ?: startDirectory.absolutePath
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
+                        }
+                    } else {
+                        IconButton(onClick = { currentPath = startDirectory.absolutePath }) {
+                            Icon(Icons.Filled.Home, contentDescription = "Inicio")
+                        }
+                    }
+                },
+                actions = {
+                    if (clipboard != null) {
+                        IconButton(onClick = {
+                            val (source, isMove) = clipboard!!
+                            val message = if (isMove) "Elemento movido" else "Elemento copiado"
+                            runOp(message) {
+                                val target = File(File(currentPath), source.name)
+                                val result = if (isMove) {
+                                    FileOps.moveRecursively(source, target)
+                                } else {
+                                    FileOps.copyRecursively(source, target)
+                                }
+                                if (result.isSuccess) {
+                                    clipboard = null
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        }) {
+                            Icon(Icons.Filled.ContentPaste, contentDescription = "Pegar")
+                        }
+                    }
+                    IconButton(onClick = {
+                        searchActive = !searchActive
+                        if (!searchActive) query = ""
+                    }) {
+                        Icon(
+                            if (searchActive) Icons.Filled.Close else Icons.Filled.Search,
+                            contentDescription = "Buscar"
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { sortMenuOpen = true }) {
+                            Icon(Icons.Filled.Sort, contentDescription = "Ordenar")
+                        }
+                        DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Nombre (A-Z)") },
+                                onClick = { onSetSortMode(SortMode.NAME_ASC); sortMenuOpen = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Nombre (Z-A)") },
+                                onClick = { onSetSortMode(SortMode.NAME_DESC); sortMenuOpen = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tamaño (mayor primero)") },
+                                onClick = { onSetSortMode(SortMode.SIZE_DESC); sortMenuOpen = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Fecha (reciente primero)") },
+                                onClick = { onSetSortMode(SortMode.MODIFIED_DESC); sortMenuOpen = false }
+                            )
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { moreMenuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Más opciones")
+                        }
+                        DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (showHidden) "Ocultar archivos ocultos" else "Mostrar archivos ocultos") },
+                                onClick = {
+                                    onSetShowHidden(!showHidden)
+                                    moreMenuOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { showCreateFolder = true }) {
+                Icon(Icons.Filled.CreateNewFolder, contentDescription = "Nueva carpeta")
+            }
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (searchActive) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    singleLine = true,
+                    placeholder = { Text("Buscar en esta carpeta") },
+                    trailingIcon = {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Limpiar")
+                        }
+                    }
+                )
+            }
+            val displayList = searchResults ?: entries
+            when {
+                loading && searchResults == null -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                displayList.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            if (query.isNotBlank()) "Sin resultados para «$query»" else "Carpeta vacía",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn {
+                        items(displayList, key = { it.absolutePath }) { file ->
+                            FileRow(
+                                file = file,
+                                favorite = file.absolutePath in favorites,
+                                onOpen = {
+                                    if (file.isDirectory) {
+                                        currentPath = file.absolutePath
+                                    } else {
+                                        openFileWith(context, file)
+                                    }
+                                },
+                                onMenu = { menuTarget = file }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    menuTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { menuTarget = null },
+            title = { Text(target.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column {
+                    if (target.isDirectory) {
+                        MenuAction("Abrir", Icons.Filled.Folder) {
+                            currentPath = target.absolutePath
+                            menuTarget = null
+                        }
+                    } else {
+                        MenuAction("Abrir", Icons.Filled.Description) {
+                            openFileWith(context, target)
+                            menuTarget = null
+                        }
+                    }
+                    if (target.isFile) {
+                        MenuAction("Compartir", Icons.Filled.Share) {
+                            shareFile(context, target)
+                            menuTarget = null
+                        }
+                    }
+                    MenuAction("Copiar", Icons.Filled.ContentCopy) {
+                        clipboard = target to false
+                        menuTarget = null
+                        showToast(context, "Copia pendiente: navega y pulsa pegar")
+                    }
+                    MenuAction("Mover", Icons.Filled.FolderCopy) {
+                        clipboard = target to true
+                        menuTarget = null
+                        showToast(context, "Movimiento pendiente: navega y pulsa pegar")
+                    }
+                    MenuAction(
+                        if (target.absolutePath in favorites) "Quitar de favoritos" else "Añadir a favoritos",
+                        if (target.absolutePath in favorites) Icons.Filled.StarBorder else Icons.Filled.Star
+                    ) {
+                        onToggleFavorite(target.absolutePath)
+                        menuTarget = null
+                    }
+                    MenuAction("Renombrar", Icons.Filled.DriveFileRenameOutline) {
+                        renameTarget = target
+                        menuTarget = null
+                    }
+                    if (target.name.endsWith(".zip", ignoreCase = true)) {
+                        MenuAction("Descomprimir aquí", Icons.Filled.Unarchive) {
+                            val parent = target.parentFile
+                            menuTarget = null
+                            if (parent != null) {
+                                runOp("Descomprimido") {
+                                    FileOps.unzip(target, parent).isSuccess
+                                }
+                            }
+                        }
+                    } else {
+                        MenuAction("Comprimir en ZIP", Icons.Filled.Archive) {
+                            val parent = target.parentFile
+                            menuTarget = null
+                            if (parent != null) {
+                                val base = if (target.isDirectory) target.name else target.nameWithoutExtension
+                                runOp("Comprimido en ZIP") {
+                                    FileOps.zipFiles(target, File(parent, "$base.zip")).isSuccess
+                                }
+                            }
+                        }
+                    }
+                    MenuAction("Eliminar", Icons.Filled.Delete) {
+                        deleteTarget = target
+                        menuTarget = null
+                    }
+                    MenuAction("Detalles", Icons.Filled.Info) {
+                        detailsTarget = target
+                        menuTarget = null
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { menuTarget = null }) { Text("Cerrar") }
+            }
+        )
+    }
+
+    renameTarget?.let { target ->
+        var newName by remember(target) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Renombrar") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newName.isNotBlank() && newName != target.name,
+                    onClick = {
+                        val renamed = File(target.parentFile, newName.trim())
+                        if (renamed.exists()) {
+                            showToast(context, "Ya existe un archivo con ese nombre")
+                        } else {
+                            renameTarget = null
+                            runOp("Renombrado") { target.renameTo(renamed) }
+                        }
+                    }
+                ) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    ConfirmDeleteDialog(
+        file = deleteTarget,
+        onDismiss = { deleteTarget = null },
+        onConfirm = { target ->
+            deleteTarget = null
+            runOp("Eliminado") { target.deleteRecursively() }
+        }
+    )
+
+    DetailsDialog(file = detailsTarget, onDismiss = { detailsTarget = null })
+
+    if (showCreateFolder) {
+        var folderName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateFolder = false },
+            title = { Text("Nueva carpeta") },
+            text = {
+                OutlinedTextField(
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    singleLine = true,
+                    label = { Text("Nombre") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = folderName.isNotBlank(),
+                    onClick = {
+                        val newDir = File(File(currentPath), folderName.trim())
+                        if (newDir.exists()) {
+                            showToast(context, "Ya existe un elemento con ese nombre")
+                        } else {
+                            showCreateFolder = false
+                            runOp("Carpeta creada") { newDir.mkdirs() }
+                        }
+                    }
+                ) { Text("Crear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateFolder = false }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@Composable
+fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.size(12.dp))
+        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+fun FileRow(
+    file: File,
+    favorite: Boolean,
+    onOpen: () -> Unit,
+    onMenu: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (file.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+            contentDescription = null,
+            tint = if (file.isDirectory) MaterialTheme.colorScheme.primary else Color.Gray,
+            modifier = Modifier.size(32.dp)
+        )
+        Spacer(Modifier.size(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.name,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (file.isDirectory) {
+                    "Carpeta · ${FileOps.formatModified(file.lastModified())}"
+                } else {
+                    "${FileOps.formatSize(file.length())} · ${FileOps.formatModified(file.lastModified())}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (favorite) {
+            Icon(
+                imageVector = Icons.Filled.Star,
+                contentDescription = "Favorito",
+                tint = Color(FAVORITE_COLOR),
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.size(6.dp))
+        }
+        IconButton(onClick = onMenu) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Opciones")
+        }
+    }
+}
+
+@Composable
+fun ConfirmDeleteDialog(
+    file: File?,
+    onDismiss: () -> Unit,
+    onConfirm: (File) -> Unit
+) {
+    if (file == null) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Eliminar") },
+        text = { Text("¿Eliminar «${file.name}»? Esta acción no se puede deshacer.") },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(file) }) { Text("Eliminar") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
+fun DetailsDialog(file: File?, onDismiss: () -> Unit) {
+    if (file == null) return
+    var stats by remember(file) { mutableStateOf<DirStats?>(null) }
+    LaunchedEffect(file) {
+        if (file.isDirectory) {
+            stats = withContext(Dispatchers.IO) { FileOps.dirStats(file) }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Detalles", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DetailLine("Nombre", file.name)
+                DetailLine("Tipo", if (file.isDirectory) "Carpeta" else "Archivo")
+                if (file.isDirectory) {
+                    val s = stats
+                    if (s != null) {
+                        DetailLine("Contenido", "${s.fileCount} archivos · ${FileOps.formatSize(s.totalBytes)}")
+                    } else {
+                        DetailLine("Contenido", "Calculando…")
+                    }
+                } else {
+                    DetailLine("Tamaño", FileOps.formatSize(file.length()))
+                }
+                DetailLine("Modificado", FileOps.formatModified(file.lastModified()))
+                DetailLine("Ruta", file.absolutePath)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cerrar") }
+        }
+    )
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

@@ -1,19 +1,38 @@
 package com.example.filemanager
 
+import android.os.Environment
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+enum class SortMode { NAME_ASC, NAME_DESC, SIZE_DESC, MODIFIED_DESC }
+
+data class DirStats(val fileCount: Int, val totalBytes: Long)
 
 object FileOps {
 
-    fun listSorted(dir: File, showHidden: Boolean = false): List<File> {
-        val entries = dir.listFiles { f ->
-            showHidden || !f.name.startsWith(".")
-        } ?: return emptyList()
+    fun listSorted(dir: File, showHidden: Boolean, sort: SortMode = SortMode.NAME_ASC): List<File> {
+        val entries = dir.listFiles { f -> f != null && (showHidden || !f.name.startsWith(".")) }
+            ?: return emptyList()
+        val comparator: Comparator<File> = when (sort) {
+            SortMode.NAME_ASC -> compareBy { it.name.lowercase(Locale.getDefault()) }
+            SortMode.NAME_DESC -> compareByDescending { it.name.lowercase(Locale.getDefault()) }
+            SortMode.SIZE_DESC -> compareByDescending<File> {
+                if (it.isFile) it.length() else Long.MAX_VALUE
+            }
+            SortMode.MODIFIED_DESC -> compareByDescending { it.lastModified() }
+        }
         return entries.sortedWith(
-            compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase(Locale.getDefault()) }
+            compareByDescending<File> { it.isDirectory }.then(comparator)
         )
     }
 
@@ -50,6 +69,63 @@ object FileOps {
         return result
     }
 
+    fun zipFiles(source: File, target: File): Result<File> {
+        val out = resolveAutoRename(target)
+        return try {
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(out))).use { zos ->
+                if (source.isFile) {
+                    putZipEntry(zos, source, source.name)
+                } else {
+                    val root = source.parentFile?.absolutePath ?: source.absolutePath
+                    source.walk().filter { it.isFile }.forEach { child ->
+                        val rel = child.absolutePath.removePrefix(root).trimStart('/')
+                        putZipEntry(zos, child, rel.ifEmpty { child.name })
+                    }
+                }
+            }
+            Result.success(out)
+        } catch (e: IOException) {
+            out.delete()
+            Result.failure(e)
+        }
+    }
+
+    private fun putZipEntry(zos: ZipOutputStream, file: File, entryName: String) {
+        zos.putNextEntry(ZipEntry(entryName))
+        if (file.isFile) {
+            FileInputStream(file).use { it.copyTo(zos) }
+        }
+        zos.closeEntry()
+    }
+
+    fun unzip(zip: File, destDir: File): Result<File> {
+        val targetDir = resolveAutoRename(File(destDir, zip.nameWithoutExtension))
+        return try {
+            targetDir.mkdirs()
+            val canonicalDest = targetDir.canonicalPath + File.separator
+            ZipInputStream(BufferedInputStream(FileInputStream(zip))).use { zis ->
+                var entry: ZipEntry? = zis.nextEntry
+                while (entry != null) {
+                    val outFile = File(targetDir, entry.name)
+                    val canonical = outFile.canonicalPath
+                    if (canonical != targetDir.canonicalPath && !canonical.startsWith(canonicalDest)) {
+                        throw IOException("Entrada ZIP no permitida: ${entry.name}")
+                    }
+                    if (entry.isDirectory) {
+                        outFile.mkdirs()
+                    } else {
+                        outFile.parentFile?.mkdirs()
+                        FileOutputStream(outFile).use { zis.copyTo(it) }
+                    }
+                    entry = zis.nextEntry
+                }
+            }
+            Result.success(targetDir)
+        } catch (e: IOException) {
+            Result.failure(e)
+        }
+    }
+
     private fun resolveAutoRename(target: File): File {
         if (!target.exists()) return target
         val parent = target.parentFile ?: return target
@@ -64,6 +140,37 @@ object FileOps {
             candidate = File(parent, "$base ($counter)$ext")
         }
         return candidate
+    }
+
+    fun dirStats(dir: File, limit: Int = 5000): DirStats {
+        var count = 0
+        var bytes = 0L
+        dir.walkTopDown().take(limit).forEach { f ->
+            if (f.isFile) {
+                count++
+                bytes += f.length()
+            }
+        }
+        return DirStats(count, bytes)
+    }
+
+    fun filesForCategory(category: Category, limit: Int = 300): List<File> {
+        category.specialDir?.let { dir ->
+            return (dir.listFiles { f -> f.isFile && !f.name.startsWith(".") } ?: emptyArray())
+                .sortedByDescending { it.lastModified() }
+                .take(limit)
+        }
+        val extensions = category.extensions ?: return emptyList()
+        val root = Environment.getExternalStorageDirectory() ?: return emptyList()
+        return root.walkTopDown().maxDepth(8)
+            .filter {
+                it.isFile && !it.name.startsWith(".") &&
+                    it.extension.lowercase(Locale.getDefault()) in extensions
+            }
+            .take(5000)
+            .toList()
+            .sortedByDescending { it.lastModified() }
+            .take(limit)
     }
 
     fun formatSize(bytes: Long): String = when {

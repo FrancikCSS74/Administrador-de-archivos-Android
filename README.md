@@ -1,50 +1,52 @@
 # Administrador de archivos para Android
 
-App nativa en **Kotlin + Jetpack Compose** que permite explorar el almacenamiento del teléfono y gestionar sus archivos.
+App nativa en **Kotlin + Jetpack Compose** que permite explorar el almacenamiento del teléfono y gestionar sus archivos. Compila e instala sin necesidad de Android Studio gracias a GitHub Actions.
 
 ## Funciones
 
-- Explorar carpetas del almacenamiento interno (empieza en la raíz del almacenamiento del teléfono).
-- Abrir archivos con cualquier app instalada (visor de imágenes, reproductor de video/audio, PDF, etc.) mediante `FileProvider`.
-- Copiar y mover archivos o carpetas completas (copia primero, luego pega en la carpeta destino).
-- Renombrar y eliminar (con confirmación) archivos y carpetas.
-- Crear carpetas nuevas.
-- Ordenación: carpetas primero, luego alfabético. Muestra tamaño y fecha de modificación.
+- **Explorar** carpetas del almacenamiento interno, con botón atrás/inicio.
+- **Búsqueda** recursiva dentro de la carpeta actual (icono de lupa).
+- **Ordenación**: nombre A-Z / Z-A, tamaño, fecha de modificación (se recuerda entre sesiones).
+- **Archivos ocultos**: mostrar/ocultar (se recuerda entre sesiones).
+- **Abrir** archivos con cualquier app instalada (imágenes, video, audio, PDF, APK…).
+- **Compartir** archivos con otras apps.
+- **Copiar y mover** archivos o carpetas completas (copiar → navegar → pegar).
+- **Renombrar** y **eliminar** (con confirmación) archivos y carpetas.
+- **Crear carpetas** nuevas.
+- **Comprimir en ZIP** cualquier archivo o carpeta, y **descomprimir** ZIP existentes.
+- **Favoritos**: marca archivos o carpetas y encuéntralos en la pestaña Favoritos.
+- **Categorías**: Imágenes, Videos, Audio, Documentos, APK, Comprimidos y Descargas.
+- **Detalles** de archivo: tipo, tamaño, contenido de carpetas, fecha y ruta.
 
-## Requisitos
+## Instalar sin Android Studio
 
-- Android Studio (Koala o superior recomendado).
-- JDK 17 (incluido en Android Studio).
-- Android 8.0+ (API 26) en el dispositivo o emulador.
+1. Entra en la página de [Releases del repositorio](https://github.com/FrancikCSS74/Administrador-de-archivos-Android/releases/tag/app-debug).
+2. Descarga `app-debug.apk` desde el teléfono.
+3. Permite «instalar apps de origen desconocido» si Android lo pide, e instala.
+4. Concede el acceso a todos los archivos en la primera pantalla.
 
-## Cómo compilar
+Cada cambio en `main` recompila la APK automáticamente (`.github/workflows/build.yml`) y actualiza esa misma página de Releases.
 
-1. Abre Android Studio → **Open** → selecciona la carpeta `filemanager`.
-2. Espera a que Gradle sincronice.
-3. Ejecuta ▶ en un dispositivo o emulador.
+## Requisitos técnicos
 
-O desde terminal:
+- Android 8.0+ (API 26). Kotlin 2.0.20, AGP 8.5.2, Compose BOM 2024.09.02.
 
-```bash
-./gradlew :app:assembleDebug
-```
+## Cómo compilar en local (opcional)
 
-> Nota: el repo no incluye el wrapper de Gradle; Android Studio lo genera al sincronizar, o puedes copiar `gradlew` de cualquier proyecto nuevo.
+1. Abre Android Studio → **Open** → selecciona este proyecto.
+2. Espera la sincronización de Gradle y ejecuta ▶.
 
-## Permisos
-
-La app pide **acceso a todos los archivos** (MANAGE_EXTERNAL_STORAGE) al iniciarse, igual que otros administradores de archivos. Android mostrará la pantalla de ajustes del sistema para concederlo.
+O desde terminal con Gradle 8.7: `gradle :app:assembleDebug`.
 
 ## Estructura
 
 ```
 app/src/main/java/com/example/filemanager/
-├── MainActivity.kt   # Interfaz Compose: navegador, diálogos, permisos
-└── FileOps.kt        # Operaciones: listar, copiar, mover, formatear tamaños/fechas
+├── MainActivity.kt      # Actividad, permisos, navegación inferior (Explorar/Categorías/Favoritos)
+├── FileBrowser.kt       # Explorador: búsqueda, ordenación, menú de acciones, diálogos, filas
+├── CategoriesScreen.kt  # Vista por categorías
+├── FavoritesScreen.kt   # Lista de favoritos
+├── Categories.kt        # Definición de categorías
+├── Actions.kt           # Abrir/compartir archivos con otras apps
+└── FileOps.kt           # Listar, copiar, mover, ZIP, estadísticas, formato
 ```
-
-## Ideas para ampliar
-
-- Búsqueda y ordenación personalizable, mostrar archivos ocultos.
-- Comprimir/descomprimir ZIP, favoritos, vista por categorías (imágenes, videos, audio).
-- Acceso a tarjeta SD vía Storage Access Framework.

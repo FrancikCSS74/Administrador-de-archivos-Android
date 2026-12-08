@@ -83,9 +83,11 @@ fun FileBrowserScreen(
     showHidden: Boolean,
     sortMode: SortMode,
     favorites: Set<String>,
+    themeMode: ThemeMode,
     onToggleFavorite: (String) -> Unit,
     onSetShowHidden: (Boolean) -> Unit,
-    onSetSortMode: (SortMode) -> Unit
+    onSetSortMode: (SortMode) -> Unit,
+    onCycleTheme: () -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -257,6 +259,21 @@ fun FileBrowserScreen(
                                 text = { Text(if (showHidden) "Ocultar archivos ocultos" else "Mostrar archivos ocultos") },
                                 onClick = {
                                     onSetShowHidden(!showHidden)
+                                    moreMenuOpen = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Tema: " + when (themeMode) {
+                                            ThemeMode.SYSTEM -> "Sistema"
+                                            ThemeMode.LIGHT -> "Claro"
+                                            ThemeMode.DARK -> "Oscuro"
+                                        }
+                                    )
+                                },
+                                onClick = {
+                                    onCycleTheme()
                                     moreMenuOpen = false
                                 }
                             )
@@ -519,12 +536,7 @@ fun FileRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = if (item.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
-            contentDescription = null,
-            tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else Color.Gray,
-            modifier = Modifier.size(32.dp)
-        )
+        FileThumbnail(item = item, modifier = Modifier.size(40.dp))
         Spacer(Modifier.size(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

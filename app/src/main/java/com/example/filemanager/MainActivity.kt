@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -29,6 +31,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 class MainActivity : ComponentActivity() {
 
@@ -60,14 +65,14 @@ class MainActivity : ComponentActivity() {
         refreshPermission()
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme()) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    if (hasAllFilesAccess) {
-                        AppRoot(startDirectory = externalStorageStart())
-                    } else {
+            if (hasAllFilesAccess) {
+                AppRoot(startDirectory = externalStorageStart())
+            } else {
+                MaterialTheme(colorScheme = lightColorScheme()) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
                         PermissionScreen(onRequest = { requestAllFilesAccess() })
                     }
                 }
@@ -143,6 +148,19 @@ fun AppRoot(startDirectory: File) {
     var favorites by remember {
         mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet())
     }
+    var themeMode by remember {
+        mutableStateOf(
+            runCatching {
+                ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name)!!)
+            }.getOrDefault(ThemeMode.SYSTEM)
+        )
+    }
+
+    val useDarkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
 
     fun toggleFavorite(path: String) {
         val updated = if (path in favorites) favorites - path else favorites + path
@@ -160,53 +178,72 @@ fun AppRoot(startDirectory: File) {
         prefs.edit().putString("sort_mode", mode.name).apply()
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
-                    label = { Text("Explorar") }
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
-                    label = { Text("Categorías") }
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
-                    icon = { Icon(Icons.Filled.Star, contentDescription = null) },
-                    label = { Text("Favoritos") }
-                )
+    fun cycleTheme() {
+        val next = ThemeMode.entries[(themeMode.ordinal + 1) % ThemeMode.entries.size]
+        themeMode = next
+        prefs.edit().putString("theme_mode", next.name).apply()
+    }
+
+    MaterialTheme(
+        colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme()
+    ) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                        label = { Text("Explorar") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
+                        label = { Text("Categorías") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 2,
+                        onClick = { tab = 2 },
+                        icon = { Icon(Icons.Filled.Star, contentDescription = null) },
+                        label = { Text("Favoritos") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 3,
+                        onClick = { tab = 3 },
+                        icon = { Icon(Icons.Filled.Storage, contentDescription = null) },
+                        label = { Text("Espacio") }
+                    )
+                }
             }
-        }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            when (tab) {
-                0 -> FileBrowserScreen(
-                    startDirectory = startDirectory,
-                    showHidden = showHidden,
-                    sortMode = sortMode,
-                    favorites = favorites,
-                    onToggleFavorite = ::toggleFavorite,
-                    onSetShowHidden = ::setShowHidden,
-                    onSetSortMode = ::setSortMode
-                )
-                1 -> CategoriesScreen(
-                    favorites = favorites,
-                    onToggleFavorite = ::toggleFavorite
-                )
-                else -> FavoritesScreen(
-                    favorites = favorites,
-                    onToggleFavorite = ::toggleFavorite
-                )
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                when (tab) {
+                    0 -> FileBrowserScreen(
+                        startDirectory = startDirectory,
+                        showHidden = showHidden,
+                        sortMode = sortMode,
+                        favorites = favorites,
+                        themeMode = themeMode,
+                        onToggleFavorite = ::toggleFavorite,
+                        onSetShowHidden = ::setShowHidden,
+                        onSetSortMode = ::setSortMode,
+                        onCycleTheme = ::cycleTheme
+                    )
+                    1 -> CategoriesScreen(
+                        favorites = favorites,
+                        onToggleFavorite = ::toggleFavorite
+                    )
+                    2 -> FavoritesScreen(
+                        favorites = favorites,
+                        onToggleFavorite = ::toggleFavorite
+                    )
+                    else -> StorageScreen()
+                }
             }
         }
     }

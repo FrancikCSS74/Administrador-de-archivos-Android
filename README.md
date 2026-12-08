@@ -17,6 +17,9 @@ App nativa en **Kotlin + Jetpack Compose** que permite explorar el almacenamient
 - **Favoritos**: marca archivos o carpetas y encuéntralos en la pestaña Favoritos.
 - **Categorías**: Imágenes, Videos, Audio, Documentos, APK, Comprimidos y Descargas.
 - **Detalles** de archivo: tipo, tamaño, contenido de carpetas, fecha y ruta.
+- **Miniaturas** de imágenes y videos en todas las listas (con caché en memoria).
+- **Tema** claro/oscuro o automático según el sistema (menú ⋮ en Explorar).
+- **Espacio**: pestaña con almacenamiento usado/libre y tamaño por categorías.
 
 ## Instalar sin Android Studio
 

@@ -561,17 +561,17 @@ fun FileBrowserScreen(
                         renameTarget = target
                         menuTarget = null
                     }
-                    if (target.name.endsWith(".zip", ignoreCase = true)) {
-                        MenuAction("Explorar ZIP", Icons.Filled.FolderZip) {
+                    if (target.isFile && Archives.isSupported(target)) {
+                        MenuAction("Explorar comprimido", Icons.Filled.FolderZip) {
                             zipTarget = target
                             menuTarget = null
                         }
-                        MenuAction("Descomprimir aquí", Icons.Filled.Unarchive) {
+                        MenuAction("Extraer aquí", Icons.Filled.Unarchive) {
                             val parent = target.parentFile
                             menuTarget = null
                             if (parent != null) {
-                                runOp("Descomprimido") {
-                                    FileOps.unzip(target, parent).isSuccess
+                                runOp("Extraído") {
+                                    Archives.extractAll(target, parent).isSuccess
                                 }
                             }
                         }

@@ -40,7 +40,11 @@ object Categories {
         Category("APK", Icons.Filled.Android, setOf("apk")),
         Category(
             "Comprimidos", Icons.Filled.Archive,
-            setOf("zip", "rar", "7z", "tar", "gz")
+            setOf(
+                "zip", "zipx", "jar", "mtz", "rar", "rar5", "7z",
+                "tar", "tgz", "tbz", "tbz2", "txz", "tzst",
+                "gz", "bz2", "xz", "lzma", "zst", "cpio", "ar", "deb", "arj"
+            )
         ),
         Category(
             "Descargas", Icons.Filled.Download,

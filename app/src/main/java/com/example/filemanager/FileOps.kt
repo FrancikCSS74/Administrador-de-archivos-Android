@@ -297,7 +297,7 @@ object FileOps {
         }
     }
 
-    private fun resolveAutoRename(target: File): File {
+    fun resolveAutoRename(target: File): File {
         if (!target.exists()) return target
         val parent = target.parentFile ?: return target
         val name = target.name

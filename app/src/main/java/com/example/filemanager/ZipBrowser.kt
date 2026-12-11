@@ -44,9 +44,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.zip.ZipFile
-
-data class ZipEntryInfo(val name: String, val isDirectory: Boolean, val size: Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,8 +55,8 @@ fun ZipBrowserScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     var prefix by rememberSaveable { mutableStateOf("") }
-    var entries by remember { mutableStateOf<List<ZipEntryInfo>?>(null) }
-    var extractTarget by remember { mutableStateOf<ZipEntryInfo?>(null) }
+    var entries by remember { mutableStateOf<List<Archives.Entry>?>(null) }
+    var extractTarget by remember { mutableStateOf<Archives.Entry?>(null) }
     val destDir = zipFile.parentFile
 
     fun goUpInZip() {
@@ -74,21 +71,13 @@ fun ZipBrowserScreen(
 
     LaunchedEffect(zipFile) {
         entries = withContext(Dispatchers.IO) {
-            try {
-                ZipFile(zipFile).use { zf ->
-                    zf.entries().asSequence()
-                        .map { ZipEntryInfo(it.name, it.isDirectory, it.size) }
-                        .toList()
-                }
-            } catch (e: Exception) {
-                null
-            }
+            Archives.listEntries(zipFile)
         }
     }
 
     fun runExtract(message: String, prefixes: List<String>) {
         Thread {
-            val result = destDir?.let { FileOps.extractZipEntries(zipFile, prefixes, it) }
+            val result = destDir?.let { Archives.extractEntries(zipFile, prefixes, it) }
             activity?.runOnUiThread {
                 val ok = result?.getOrDefault(0) ?: 0
                 showToast(context, if (ok > 0) message else "No se pudo extraer")
@@ -119,7 +108,7 @@ fun ZipBrowserScreen(
                 actions = {
                     IconButton(onClick = {
                         Thread {
-                            val result = destDir?.let { FileOps.unzip(zipFile, it) }
+                            val result = destDir?.let { Archives.extractAll(zipFile, it) }
                             activity?.runOnUiThread {
                                 showToast(
                                     context,
@@ -146,10 +135,10 @@ fun ZipBrowserScreen(
                 }
                 else -> {
                     val dirs = linkedSetOf<String>()
-                    val files = mutableListOf<ZipEntryInfo>()
-                    all.filter { it.name.startsWith(prefix) && it.name != prefix }
+                    val files = mutableListOf<Archives.Entry>()
+                    all.filter { it.path.startsWith(prefix) && it.path != prefix }
                         .forEach { entry ->
-                            val relative = entry.name.removePrefix(prefix)
+                            val relative = entry.path.removePrefix(prefix)
                             if (relative.contains('/')) {
                                 dirs.add(prefix + relative.substringBefore('/') + "/")
                             } else if (!entry.isDirectory) {
@@ -181,7 +170,7 @@ fun ZipBrowserScreen(
                                 }
                                 HorizontalDivider()
                             }
-                            items(files, key = { "file-${it.name}" }) { entry ->
+                            items(files, key = { "file-${it.path}" }) { entry ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -198,7 +187,7 @@ fun ZipBrowserScreen(
                                     Spacer(Modifier.size(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = entry.name.removePrefix(prefix),
+                                            text = entry.path.removePrefix(prefix),
                                             style = MaterialTheme.typography.bodyLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -225,13 +214,13 @@ fun ZipBrowserScreen(
             title = { Text("Extraer archivo", maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Text(
-                    "Se extraerá «${entry.name.removePrefix(prefix)}» en la carpeta donde está el ZIP."
+                    "Se extraerá «${entry.path.removePrefix(prefix)}» en la carpeta donde está el archivo."
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     extractTarget = null
-                    runExtract("Extraído", listOf(entry.name))
+                    runExtract("Extraído", listOf(entry.path))
                 }) { Text("Extraer") }
             },
             dismissButton = {

@@ -7,7 +7,7 @@ import org.apache.commons.compress.archivers.ArchiveInputStream
 import org.apache.commons.compress.archivers.ar.ArArchiveInputStream
 import org.apache.commons.compress.archivers.arj.ArjArchiveInputStream
 import org.apache.commons.compress.archivers.cpio.CpioArchiveInputStream
-import org.apache.commons.compress.archivers.sevenz.SevenZipFile
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
@@ -80,7 +80,7 @@ object Archives {
                         .map { Entry(it.name, it.isDirectory, it.size) }
                         .toList()
                 }
-                "7z" -> SevenZipFile(file).use { sz ->
+                "7z" -> SevenZFile(file).use { sz ->
                     sz.entries.map { Entry(normalizeName(it.name, it.isDirectory), it.isDirectory, it.size) }
                 }
                 "rar" -> JunrarArchive(file).use { rar ->
@@ -177,7 +177,7 @@ object Archives {
 
     private fun extractSevenZip(file: File, prefixes: List<String>, destDir: File): Int {
         var count = 0
-        SevenZipFile(file).use { sz ->
+        SevenZFile(file).use { sz ->
             for (entry in sz.entries) {
                 if (entry.isDirectory) continue
                 val name = normalizeName(entry.name, false)

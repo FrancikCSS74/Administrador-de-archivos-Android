@@ -117,6 +117,20 @@ object FileOps {
         return result
     }
 
+    fun largestFiles(dir: File, limit: Int = 200): List<FileItem> {
+        if (limit <= 0 || !dir.isDirectory) return emptyList()
+        val largest = java.util.PriorityQueue<File>(limit, compareBy<File> { it.length() })
+        dir.walkTopDown().filter { it.isFile }.forEach { file ->
+            if (largest.size < limit) {
+                largest.add(file)
+            } else if (file.length() > largest.peek().length()) {
+                largest.poll()
+                largest.add(file)
+            }
+        }
+        return largest.sortedByDescending { it.length() }.map { it.toFileItem() }
+    }
+
     private val dirCache = HashMap<String, List<FileItem>>()
 
     private fun dirCacheKey(dir: File, showHidden: Boolean, sort: SortMode): String =

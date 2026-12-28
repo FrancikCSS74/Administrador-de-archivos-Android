@@ -1,6 +1,7 @@
 name: Build APK
 
 on:
+  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
@@ -36,6 +37,7 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
 
       - name: Publish APK to Releases
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: app-debug

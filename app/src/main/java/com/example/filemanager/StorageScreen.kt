@@ -240,7 +240,7 @@ fun StorageScreen() {
                         text = if (filesMode) {
                             "Archivos más pesados"
                         } else if (atRoot) {
-                            "Carpetas"
+                            "Carpetas y archivos"
                         } else {
                             File(analysisPath ?: "").name
                         },
@@ -301,59 +301,69 @@ fun StorageScreen() {
                 }
             } else {
                 val maxBytes = usage.maxOfOrNull { it.sizeBytes } ?: 0L
-                items(usage, key = { it.path.ifEmpty { "loose-" + it.name } }) { folder ->
-                    val isLoose = folder.path.isEmpty()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (isLoose) Modifier
-                                else Modifier.clickable { analysisPath = folder.path }
-                            )
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isLoose) {
-                            Icon(
-                                imageVector = Icons.Filled.InsertDriveFile,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        } else {
-                            FolderIcon(modifier = Modifier.size(28.dp))
-                        }
-                        Spacer(Modifier.size(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = folder.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = {
-                                    if (maxBytes > 0) folder.sizeBytes.toFloat() / maxBytes else 0f
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                            )
-                        }
-                        Spacer(Modifier.size(12.dp))
-                        Text(
-                            text = FileOps.formatSize(folder.sizeBytes),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                items(usage, key = { it.path.ifEmpty { "aggregate-" + it.name } }) { folder ->
+                    if (folder.isFile) {
+                        val file = File(folder.path)
+                        StorageFileRow(
+                            file = file.toFileItem(),
+                            maxBytes = maxBytes,
+                            onDetails = { detailsTarget = file },
+                            onDelete = { deleteTarget = file }
                         )
-                        if (!isLoose) {
-                            Icon(
-                                imageVector = Icons.Filled.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        val isAggregate = folder.path.isEmpty()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (isAggregate) Modifier
+                                    else Modifier.clickable { analysisPath = folder.path }
+                                )
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isAggregate) {
+                                Icon(
+                                    imageVector = Icons.Filled.InsertDriveFile,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            } else {
+                                FolderIcon(modifier = Modifier.size(28.dp))
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = {
+                                        if (maxBytes > 0) folder.sizeBytes.toFloat() / maxBytes else 0f
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Text(
+                                text = FileOps.formatSize(folder.sizeBytes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (!isAggregate) {
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

@@ -66,7 +66,12 @@ object FileOps {
         return result
     }
 
-    data class FolderUsage(val path: String, val name: String, val sizeBytes: Long)
+    data class FolderUsage(
+        val path: String,
+        val name: String,
+        val sizeBytes: Long,
+        val isFile: Boolean = false
+    )
 
     private const val FOLDER_USAGE_CACHE_TTL_MS = 60_000L
     private val folderUsageCache = HashMap<String, Pair<Long, List<FolderUsage>>>()
@@ -88,7 +93,7 @@ object FileOps {
         }
         val children = dir.listFiles() ?: return emptyList()
         val folders = mutableListOf<FolderUsage>()
-        var looseBytes = 0L
+        val files = mutableListOf<FolderUsage>()
         for (child in children) {
             if (child.isDirectory) {
                 if (child.name.startsWith(".")) continue
@@ -96,7 +101,9 @@ object FileOps {
                     FolderUsage(child.absolutePath, child.name, dirStats(child, limit = 200_000).totalBytes)
                 )
             } else {
-                looseBytes += child.length()
+                files.add(
+                    FolderUsage(child.absolutePath, child.name, child.length(), isFile = true)
+                )
             }
         }
         folders.sortByDescending { it.sizeBytes }
@@ -109,9 +116,8 @@ object FileOps {
             folders.clear()
             folders.addAll(kept)
         }
-        if (looseBytes > 0) {
-            folders.add(FolderUsage("", "Archivos sueltos", looseBytes))
-        }
+        folders.addAll(files)
+        folders.sortByDescending { it.sizeBytes }
         val result = folders.toList()
         synchronized(folderUsageCache) { folderUsageCache[key] = System.currentTimeMillis() to result }
         return result

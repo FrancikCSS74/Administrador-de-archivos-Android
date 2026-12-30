@@ -26,15 +26,21 @@ App nativa en **Kotlin + Jetpack Compose** que permite explorar el almacenamient
 ## Instalar sin Android Studio
 
 1. Entra en la página de [Releases del repositorio](https://github.com/FrancikCSS74/Administrador-de-archivos-Android/releases/tag/app-debug).
-2. Descarga `app-debug.apk` desde el teléfono.
+2. Descarga `app-release.apk` desde el teléfono.
 3. Permite «instalar apps de origen desconocido» si Android lo pide, e instala.
 4. Concede el acceso a todos los archivos en la primera pantalla.
 
-Cada cambio en `main` recompila la APK automáticamente (`.github/workflows/build.yml`) y actualiza esa misma página de Releases.
+Cada cambio en `main` compila la APK debug automáticamente (`.github/workflows/build.yml`) y, si los secrets de firma están configurados, actualiza esa misma página de Releases.
 
 ## Requisitos técnicos
 
 - Android 8.0+ (API 26). Kotlin 2.0.20, AGP 8.5.2, Compose BOM 2024.09.02.
+
+## Firma de release
+
+Las compilaciones debug no requieren credenciales de firma. Para generar un release firmado en local, define `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` y `KEY_PASSWORD`.
+
+En GitHub Actions, configura los secrets `KEYSTORE_BASE64` (keystore en Base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS` y `KEY_PASSWORD`. Sin ellos, la CI compila la APK debug y omite la publicación del release.
 
 ## Cómo compilar en local (opcional)
 

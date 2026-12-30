@@ -4,6 +4,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val keystorePath = System.getenv("KEYSTORE_PATH")
+val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
+val keyAlias = System.getenv("KEY_ALIAS")
+val keyPassword = System.getenv("KEY_PASSWORD")
+val releaseSigningEnabled = listOf(
+    keystorePath,
+    keystorePassword,
+    keyAlias,
+    keyPassword
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.example.filemanager"
     compileSdk = 34
@@ -17,12 +28,14 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file("../keystore/release.p12")
-            storePassword = "filemanager2024"
-            keyAlias = "filemanager"
-            keyPassword = "filemanager2024"
-            storeType = "PKCS12"
+        if (releaseSigningEnabled) {
+            create("release") {
+                storeFile = file(requireNotNull(keystorePath))
+                storePassword = requireNotNull(keystorePassword)
+                this.keyAlias = requireNotNull(keyAlias)
+                this.keyPassword = requireNotNull(keyPassword)
+                storeType = "PKCS12"
+            }
         }
     }
 
@@ -34,7 +47,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseSigningEnabled) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

@@ -1,15 +1,24 @@
 package com.example.filemanager
 
+import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.os.Environment
+import android.os.RemoteException
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +53,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -54,14 +67,78 @@ class MainActivity : ComponentActivity() {
             refreshPermission()
         }
 
-    private var hasAllFilesAccess by mutableStateOf(false)
+    private val legacyStoragePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            refreshPermission()
+        }
 
-    private fun refreshPermission() {
-        hasAllFilesAccess = Environment.isExternalStorageManager()
+    private var hasAllFilesAccess by mutableStateOf(false)
+    private var shizukuBusy by mutableStateOf(false)
+    private var shizukuMessage by mutableStateOf<String?>(null)
+
+    private var userServiceBound = false
+    private var grantAfterConnect = false
+    private var storageService: IStorageService? = null
+
+    private val userServiceArgs by lazy {
+        Shizuku.UserServiceArgs(
+            ComponentName(packageName, StorageUserService::class.java.name)
+        ).daemon(false).processNameSuffix("storage").tag("storage")
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        userServiceBound = false
+        storageService = null
+        grantAfterConnect = false
+        if (shizukuBusy) {
+            shizukuBusy = false
+            shizukuMessage = "Shizuku se detuvo."
+        }
+    }
+
+    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == SHIZUKU_PERMISSION_REQUEST_CODE) {
+            shizukuBusy = false
+            if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                grantStorageWithShizuku()
+            } else {
+                shizukuMessage = "Permiso de Shizuku denegado."
+            }
+        }
+    }
+
+    private val userServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (binder == null) {
+                grantAfterConnect = false
+                shizukuBusy = false
+                shizukuMessage = "Shizuku devolvió un servicio vacío."
+                return
+            }
+            userServiceBound = true
+            val service = IStorageService.Stub.asInterface(binder)
+            storageService = service
+            if (grantAfterConnect) {
+                grantAfterConnect = false
+                executeStorageGrant(service)
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            userServiceBound = false
+            storageService = null
+            grantAfterConnect = false
+            if (shizukuBusy) {
+                shizukuBusy = false
+                shizukuMessage = "Shizuku se desconectó."
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Shizuku.addBinderDeadListener(binderDeadListener)
+        Shizuku.addRequestPermissionResultListener(permissionResultListener)
         refreshPermission()
         enableEdgeToEdge()
         setContent {
@@ -75,7 +152,12 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        PermissionScreen(onRequest = { requestAllFilesAccess() })
+                        PermissionScreen(
+                            onRequest = { requestAllFilesAccess() },
+                            onRequestShizuku = { requestStorageWithShizuku() },
+                            shizukuBusy = shizukuBusy,
+                            shizukuMessage = shizukuMessage
+                        )
                     }
                 }
             }
@@ -87,12 +169,48 @@ class MainActivity : ComponentActivity() {
         refreshPermission()
     }
 
+    override fun onDestroy() {
+        Shizuku.removeBinderDeadListener(binderDeadListener)
+        Shizuku.removeRequestPermissionResultListener(permissionResultListener)
+        if (userServiceBound || grantAfterConnect) {
+            runCatching {
+                Shizuku.unbindUserService(userServiceArgs, userServiceConnection, true)
+            }
+            userServiceBound = false
+            storageService = null
+            grantAfterConnect = false
+        }
+        super.onDestroy()
+    }
+
+    private fun refreshPermission() {
+        hasAllFilesAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                this, Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
     private fun externalStorageStart(): File {
         val external = Environment.getExternalStorageDirectory()
         return if (external != null && external.canRead()) external else filesDir.parentFile ?: filesDir
     }
 
     private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            legacyStoragePermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                )
+            )
+            return
+        }
         val intent = Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             Uri.parse("package:$packageName")
@@ -100,15 +218,102 @@ class MainActivity : ComponentActivity() {
         try {
             storagePermissionLauncher.launch(intent)
         } catch (e: Exception) {
-            storagePermissionLauncher.launch(
-                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-            )
+            try {
+                storagePermissionLauncher.launch(
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                )
+            } catch (e: Exception) {
+                shizukuMessage = "No se pudo abrir la configuración de almacenamiento."
+            }
         }
+    }
+
+    private fun requestStorageWithShizuku() {
+        if (shizukuBusy) return
+        shizukuMessage = null
+        try {
+            if (Shizuku.isPreV11()) {
+                shizukuMessage = "Esta versión de Shizuku no es compatible."
+                return
+            }
+            if (!Shizuku.pingBinder()) {
+                shizukuMessage = "Abre Shizuku e inicia el servicio, luego inténtalo de nuevo."
+                return
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                if (Shizuku.shouldShowRequestPermissionRationale()) {
+                    shizukuMessage = "Permiso de Shizuku denegado."
+                } else {
+                    shizukuBusy = true
+                    Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST_CODE)
+                }
+                return
+            }
+            grantStorageWithShizuku()
+        } catch (e: Exception) {
+            shizukuBusy = false
+            shizukuMessage = "No se pudo conectar con Shizuku: ${e.message}"
+        }
+    }
+
+    private fun grantStorageWithShizuku() {
+        if (shizukuBusy) return
+        val service = storageService
+        if (service != null) {
+            executeStorageGrant(service)
+            return
+        }
+        grantAfterConnect = true
+        try {
+            if (Shizuku.getVersion() < 10) {
+                grantAfterConnect = false
+                shizukuMessage = "Esta versión de Shizuku no es compatible."
+                return
+            }
+            shizukuBusy = true
+            Shizuku.bindUserService(userServiceArgs, userServiceConnection)
+        } catch (e: Exception) {
+            grantAfterConnect = false
+            shizukuBusy = false
+            shizukuMessage = "No se pudo conectar con Shizuku: ${e.message}"
+        }
+    }
+
+    private fun executeStorageGrant(service: IStorageService) {
+        shizukuBusy = true
+        shizukuMessage = null
+        lifecycleScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                try {
+                    service.grantStorageAccess(packageName)
+                } catch (e: RemoteException) {
+                    e.message ?: "Error de comunicación con Shizuku"
+                } catch (e: Exception) {
+                    e.message ?: e.javaClass.simpleName
+                }
+            }
+            shizukuBusy = false
+            refreshPermission()
+            shizukuMessage = when {
+                !error.isNullOrEmpty() -> "No se pudo conceder el acceso: $error"
+                hasAllFilesAccess -> "Acceso de almacenamiento concedido con Shizuku."
+                else -> "Shizuku ejecutó el comando, pero Android aún no reconoce el permiso."
+            }
+        }
+    }
+
+    companion object {
+        private const val SHIZUKU_PERMISSION_REQUEST_CODE = 1001
     }
 }
 
 @Composable
-fun PermissionScreen(onRequest: () -> Unit) {
+fun PermissionScreen(
+    onRequest: () -> Unit,
+    onRequestShizuku: () -> Unit,
+    shizukuBusy: Boolean,
+    shizukuMessage: String?
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -124,7 +329,15 @@ fun PermissionScreen(onRequest: () -> Unit) {
         )
         Spacer(Modifier.size(24.dp))
         Button(onClick = onRequest) {
-            Text("Conceder acceso")
+            Text("Conceder desde ajustes")
+        }
+        Spacer(Modifier.size(12.dp))
+        Button(onClick = onRequestShizuku, enabled = !shizukuBusy) {
+            Text(if (shizukuBusy) "Concediendo…" else "Usar Shizuku")
+        }
+        shizukuMessage?.takeIf { it.isNotEmpty() }?.let { message ->
+            Spacer(Modifier.size(16.dp))
+            Text(text = message, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

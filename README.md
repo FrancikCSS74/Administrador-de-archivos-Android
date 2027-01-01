@@ -5,6 +5,7 @@ App nativa en **Kotlin + Jetpack Compose** que permite explorar el almacenamient
 ## Funciones
 
 - **Explorar** carpetas del almacenamiento interno, con botón atrás/inicio.
+- **Acceso con Shizuku**: concede permisos de almacenamiento desde la primera pantalla si Shizuku está instalado y ejecutándose.
 - **Búsqueda** recursiva dentro de la carpeta actual (icono de lupa).
 - **Ordenación**: nombre A-Z / Z-A, tamaño, fecha de modificación (se recuerda entre sesiones).
 - **Archivos ocultos**: mostrar/ocultar (se recuerda entre sesiones).
@@ -28,13 +29,17 @@ App nativa en **Kotlin + Jetpack Compose** que permite explorar el almacenamient
 1. Entra en la página de [Releases del repositorio](https://github.com/FrancikCSS74/Administrador-de-archivos-Android/releases/tag/app-debug).
 2. Descarga `app-release.apk` desde el teléfono.
 3. Permite «instalar apps de origen desconocido» si Android lo pide, e instala.
-4. Concede el acceso a todos los archivos en la primera pantalla.
+4. Concede el acceso a todos los archivos en la primera pantalla, desde ajustes o con Shizuku.
 
 Cada cambio en `main` compila la APK debug automáticamente (`.github/workflows/build.yml`) y, si los secrets de firma están configurados, actualiza esa misma página de Releases.
 
 ## Requisitos técnicos
 
 - Android 8.0+ (API 26). Kotlin 2.0.20, AGP 8.5.2, Compose BOM 2024.09.02.
+
+## Permisos con Shizuku
+
+Shizuku no se incluye con la app. Instálalo, ábrelo e inicia el servicio; después autoriza la app cuando Shizuku lo solicite. En Android 11+ se concede `MANAGE_EXTERNAL_STORAGE` con `appops`; en versiones anteriores se conceden los permisos estándar de almacenamiento.
 
 ## Firma de release
 

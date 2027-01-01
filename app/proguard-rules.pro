@@ -15,3 +15,6 @@
 -dontwarn org.apache.commons.compress.**
 -dontwarn org.apache.commons.io.**
 -dontwarn org.apache.commons.codec.**
+
+-keep class com.example.filemanager.StorageUserService { *; }
+-keep class com.example.filemanager.IStorageService** { *; }
